@@ -1,0 +1,3 @@
+Offline Maven catalog (only allowed versions for new or changed Maven dependencies and pins):
+{{cachedDependencies}}
+POM-only entries are for parent POMs or BOMs, not JAR dependencies. Prefer versions with an already cached dependency closure; a cached top-level JAR alone does not prove availability. Repair a missing transitive with a compatible cached version pinned through dependencyManagement. Do not add repositories or run package installs or builds. Write only under backend/ and web/.

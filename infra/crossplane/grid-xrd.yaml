@@ -1,0 +1,81 @@
+# Configures grid xrd.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: transforgegrids.tf4.transforge.io
+spec:
+  group: tf4.transforge.io
+  scope: Namespaced
+  names:
+    kind: TransforgeGrid
+    plural: transforgegrids
+  defaultCompositionRef: { name: transforgegrid-dev-local }
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [workerDeployment, scalerSecret]
+              properties:
+                workerDeployment:
+                  type: string
+                  pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                  maxLength: 63
+                scalerSecret:
+                  type: string
+                  pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                  maxLength: 63
+                cloud:
+                  type: object
+                  required: [awsProvider, awsRegion, bucketName, postgresName, postgresAdminSecret]
+                  properties:
+                    awsProvider: { type: string, pattern: '^[a-z0-9][-a-z0-9.]{0,62}$' }
+                    awsRegion: { type: string, pattern: '^[a-z]+(-[a-z0-9]+)+-[0-9]+$' }
+                    bucketName: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$' }
+                    postgresName: { type: string, pattern: '^[a-z][a-z0-9-]{1,61}[a-z0-9]$' }
+                    postgresAdminSecret: { type: string, pattern: '^[a-z0-9][-a-z0-9.]{0,62}$' }
+                    eks:
+                      type: object
+                      required: [clusterName, nodeRoleArn, nodeSubnets, databaseSubnetGroup, databaseSecurityGroups, databaseParameters]
+                      properties:
+                        clusterName: { type: string, minLength: 1, maxLength: 100 }
+                        nodeRoleArn: { type: string, pattern: '^arn:[a-z-]+:iam::[0-9]{12}:role/.+$' }
+                        nodeSubnets:
+                          type: array
+                          minItems: 2
+                          maxItems: 16
+                          items: { type: string, pattern: '^subnet-[a-f0-9]+$' }
+                        databaseSubnetGroup: { type: string, minLength: 1, maxLength: 63 }
+                        databaseSecurityGroups:
+                          type: array
+                          minItems: 1
+                          maxItems: 16
+                          items: { type: string, pattern: '^sg-[a-f0-9]+$' }
+                        databaseParameters: { type: string, minLength: 1, maxLength: 63 }
+                    aks:
+                      type: object
+                      required: [provider, region, resourceGroup, clusterId, nodeSubnet, databaseSubnet, databaseDnsZone]
+                      properties:
+                        provider: { type: string, pattern: '^[a-z0-9][-a-z0-9.]{0,62}$' }
+                        region: { type: string, pattern: '^[a-z0-9]+$' }
+                        resourceGroup: { type: string, minLength: 1, maxLength: 90 }
+                        clusterId: { type: string, pattern: '^/subscriptions/.+/providers/Microsoft.ContainerService/managedClusters/[^/]+$' }
+                        nodeSubnet: { type: string, pattern: '^/subscriptions/.+/providers/Microsoft.Network/virtualNetworks/[^/]+/subnets/[^/]+$' }
+                        databaseSubnet: { type: string, pattern: '^/subscriptions/.+/providers/Microsoft.Network/virtualNetworks/[^/]+/subnets/[^/]+$' }
+                        databaseDnsZone: { type: string, pattern: '^/subscriptions/.+/providers/Microsoft.Network/privateDnsZones/[^/]+$' }
+                  x-kubernetes-validations:
+                    - rule: "has(self.eks) != has(self.aks)"
+                      message: "Configure exactly one cloud platform."
+              x-kubernetes-validations:
+                - rule: self.workerDeployment == oldSelf.workerDeployment && self.scalerSecret == oldSelf.scalerSecret
+                  message: Grid targets and credentials cannot be changed after creation.
+                - rule: "has(self.cloud) == has(oldSelf.cloud) && (!has(self.cloud) || self.cloud == oldSelf.cloud)"
+                  message: Cloud resource bindings cannot be changed after creation.

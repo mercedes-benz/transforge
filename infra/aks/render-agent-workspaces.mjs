@@ -1,0 +1,58 @@
+// Derives the AKS POSIX-workspace composition from the standard AgentRun Job.
+// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-License-Identifier: EPL-2.0
+import { readFileSync } from "node:fs";
+import process from "node:process";
+import YAML from "yaml";
+
+const [stageImage] = process.argv.slice(2);
+if (!/^[a-z0-9]{5,50}\.azurecr\.io\/transforge4\/runtime@sha256:[0-9a-f]{64}$/.test(stageImage ?? ""))
+  throw new Error("Expected the pinned TF4 workspace staging image.");
+const composition = YAML.parse(readFileSync("infra/crossplane/composition.yaml", "utf8"));
+composition.metadata.name = "agentrun-aks-workspace";
+const resource = composition.spec.pipeline[0].input.resources[0];
+const job = resource.base.spec.forProvider.manifest;
+job.metadata.namespace = "transforge4";
+const pod = job.spec.template.spec;
+const pool = process.env.TF4_AKS_AGENT_POOL ?? "agents";
+const workload = process.env.TF4_AKS_AGENT_TAINT_VALUE ?? "tf4-agents";
+if (!/^[a-z][a-z0-9]{0,11}$/.test(pool) || !/^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$/.test(workload))
+  throw new Error("Expected a valid AKS agent pool name and workload taint value.");
+pod.nodeSelector = { ...pod.nodeSelector, "kubernetes.azure.com/agentpool": pool };
+pod.tolerations = [...pod.tolerations ?? [], { key: "workload", operator: "Equal", value: workload, effect: "NoSchedule" }];
+Object.assign(pod.securityContext, { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 });
+pod.imagePullSecrets = [{ name: "tf4-image-pull" }];
+const [agent] = pod.containers;
+agent.command = ["node", "/tf4-transfer/agent-workspace.mjs"];
+agent.volumeMounts = [
+  { name: "stage", mountPath: "/work" }, { name: "transfer", mountPath: "/transfer" },
+  { name: "bootstrap", mountPath: "/tf4-transfer", readOnly: true }, ...agent.volumeMounts.slice(3),
+];
+pod.volumes = [
+  { name: "stage", emptyDir: { sizeLimit: "20Gi" } },
+  { name: "transfer", persistentVolumeClaim: { claimName: "runs" } },
+  { name: "bootstrap", configMap: { name: "agentrun-aks-workspace" } }, ...pod.volumes.slice(3),
+];
+pod.initContainers = [{
+  name: "stage-workspace", image: stageImage, command: ["node", "/tf4-transfer/agent-workspace.mjs", "stage"],
+  securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } },
+  resources: { requests: { cpu: "100m", memory: "128Mi" }, limits: { cpu: "1", memory: "512Mi" } },
+  volumeMounts: [{ name: "stage", mountPath: "/work" }, { name: "transfer", mountPath: "/transfer", readOnly: true },
+    { name: "bootstrap", mountPath: "/tf4-transfer", readOnly: true }],
+}];
+const transfer = "spec.forProvider.manifest.spec.template.spec";
+resource.patches = resource.patches.filter(patch => !patch.toFieldPath?.endsWith(".hostPath.path"));
+for (const patch of resource.patches) {
+  if (patch.toFieldPath?.includes(".initContainers["))
+    patch.toFieldPath = patch.toFieldPath.replace(/initContainers\[(\d+)\]/, (_, n) => `initContainers[${Number(n) + 1}]`);
+  for (const item of patch.transforms ?? []) {
+    if (item.string?.fmt?.includes('"name":"input","mountPath":"/work/input"'))
+      item.string.fmt = item.string.fmt.replace('"name":"input","mountPath":"/work/input"',
+        '"name":"stage","mountPath":"/work/input","subPath":"input"');
+  }
+}
+for (const mount of ["initContainers[0].volumeMounts[1]", "containers[0].volumeMounts[1]"]) {
+  resource.patches.push({ type: "FromCompositeFieldPath", fromFieldPath: "spec.runDir", toFieldPath: `${transfer}.${mount}.subPath`,
+    policy: { fromFieldPath: "Required" } });
+}
+process.stdout.write(YAML.stringify(composition));

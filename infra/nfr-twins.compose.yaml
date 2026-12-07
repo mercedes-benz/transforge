@@ -1,0 +1,59 @@
+# Configures nfr twins compose.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+services:
+  headless-pdf:
+    image: ${TF4_NFR_PDF_IMAGE:-tf4/disabled}
+    pull_policy: never
+    user: "1000:1000"
+    entrypoint: ["node", "/opt/tf4/svf-pdf.mjs"]
+    environment:
+      TF4_PDF_TWIN_HOST: 0.0.0.0
+    volumes:
+      - ../twins/svf-pdf/server.mjs:/opt/tf4/svf-pdf.mjs:ro
+    read_only: true
+    cap_drop: [ALL]
+    ports: ["127.0.0.1::8080"]
+    security_opt: ["no-new-privileges:true"]
+  minio-s3:
+    image: ${TF4_NFR_S3_IMAGE:-tf4/disabled}
+    pull_policy: never
+    user: "1000:1000"
+    entrypoint: ["node", "/opt/tf4/s3-mock.mjs"]
+    environment:
+      TF4_S3_MOCK_HOST: 0.0.0.0
+    volumes:
+      - ../twins/s3-mock/server.mjs:/opt/tf4/s3-mock.mjs:ro
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: ["/tmp/tf4-s3-mock:uid=1000,gid=1000,mode=0700"]
+    ports: ["127.0.0.1::9000"]
+    security_opt: ["no-new-privileges:true"]
+  mailpit-smtp:
+    image: ${TF4_NFR_MAILPIT_IMAGE:-tf4/disabled}
+    pull_policy: never
+    user: "1000:1000"
+    ports: ["127.0.0.1::1025", "127.0.0.1::8025"]
+    security_opt: ["no-new-privileges:true"]
+  sftp-axway-mock:
+    image: ${TF4_NFR_SFTP_IMAGE:-tf4/disabled}
+    pull_policy: never
+    environment:
+      SFTP_USERS: ${TF4_NFR_SFTP_USERS:-unconfigured}
+    ports: ["127.0.0.1::22"]
+    security_opt: ["no-new-privileges:true"]
+  generated-seed-db:
+    image: ${TF4_NFR_SEED_IMAGE:-tf4/disabled}
+    pull_policy: never
+    environment:
+      POSTGRES_USER: tf4_fixture
+      POSTGRES_DB: tf4_fixture
+      POSTGRES_PASSWORD: ${TF4_NFR_SEED_PASSWORD:-unconfigured}
+    tmpfs: ["/var/lib/postgresql/data"]
+    ports: ["127.0.0.1::5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tf4_fixture", "-d", "tf4_fixture"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]

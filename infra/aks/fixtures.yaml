@@ -1,0 +1,86 @@
+# Configures fixtures.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: Service
+metadata: {name: nfr-fixtures}
+spec:
+  selector: {app: nfr-fixtures}
+  ports:
+    - {name: pdf, port: 8080}
+    - {name: s3, port: 9000}
+    - {name: smtp, port: 1025}
+    - {name: mailpit, port: 8025}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nfr-fixtures}
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: nfr-fixtures}
+  template:
+    metadata:
+      labels: {app: nfr-fixtures}
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: tf4-image-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: pdf
+          image: tf4/nfr-fixtures
+          args: [svf-pdf/server.mjs]
+          env:
+            - {name: TF4_PDF_TWIN_HOST, value: 0.0.0.0}
+          ports:
+            - {containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+        - name: s3
+          image: tf4/nfr-fixtures
+          args: [s3-mock/server.mjs]
+          env:
+            - {name: TF4_S3_MOCK_HOST, value: 0.0.0.0}
+          ports:
+            - {containerPort: 9000}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 9000}
+          volumeMounts:
+            - {name: mock, mountPath: /tmp}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+        - name: mailpit
+          image: tf4/mailpit
+          ports:
+            - {containerPort: 1025}
+            - {containerPort: 8025}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8025}
+          volumeMounts:
+            - {name: mail, mountPath: /tmp}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+      volumes:
+        - {name: mock, emptyDir: {}}
+        - {name: mail, emptyDir: {}}

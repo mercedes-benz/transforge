@@ -1,0 +1,26 @@
+{
+  "contentType": "application/vnd.gorules.decision",
+  "nodes": [
+    { "id": "input", "name": "Independent NFR metrics", "type": "inputNode", "position": { "x": 0, "y": 0 } },
+    { "id": "gate", "name": "NFR gate", "type": "decisionTableNode", "position": { "x": 250, "y": 0 },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          { "id": "evidence", "name": "Functional evidence", "field": "evidence" },
+          { "id": "bans", "name": "Banned libraries absent", "field": "bans" },
+          { "id": "twin", "name": "Selected twin ready", "field": "twin" }
+        ],
+        "outputs": [{ "id": "allow", "name": "Pass", "field": "allow" }],
+        "rules": [
+          { "_id": "allow", "evidence": "true", "bans": "true", "twin": "true", "allow": "true" },
+          { "_id": "deny", "evidence": "", "bans": "", "twin": "", "allow": "false" }
+        ]
+      }
+    },
+    { "id": "output", "name": "NFR result", "type": "outputNode", "position": { "x": 500, "y": 0 } }
+  ],
+  "edges": [
+    { "id": "input-gate", "type": "edge", "sourceId": "input", "targetId": "gate" },
+    { "id": "gate-output", "type": "edge", "sourceId": "gate", "targetId": "output" }
+  ]
+}

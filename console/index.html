@@ -1,0 +1,120 @@
+<!doctype html>
+<!-- Provides the console page shell. -->
+<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-License-Identifier: EPL-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b222a">
+  <title>TransForge 4 Console</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/console.mjs"></script>
+</head>
+<body>
+  <main class="login-screen" id="login">
+    <section class="login-card">
+      <div class="brand"><img class="brand-mark" src="/assets/transforge-mark.svg" alt=""><strong>TransForge</strong><span class="version">4.0</span></div>
+      <h1>Workspace access</h1>
+      <p id="login-status" role="status">Checking workspace access…</p>
+      <a class="sign-in" id="sign-in" href="/api/auth/login" hidden>Sign in with SSO</a>
+    </section>
+  </main>
+  <div class="app-shell" id="workspace" hidden>
+    <aside class="sidebar" id="workspace-navigation" aria-label="Workspace navigation">
+      <a class="brand" href="/"><img class="brand-mark" src="/assets/transforge-mark.svg" alt=""><strong>TransForge</strong><span class="version">4.0</span></a>
+      <div class="workspace-picker"><span class="workspace-avatar" aria-hidden="true">M</span><div><strong>Modernization studio</strong><small>Transformation cockpit</small></div></div>
+      <h2 class="nav-section-label" id="rail-title">Step Roadmap</h2>
+      <nav id="step-rail" aria-labelledby="rail-title"></nav>
+      <div class="sidebar-title"><h2 class="nav-section-label">Runs</h2><span class="live">LIVE</span></div>
+      <input id="filter" type="search" aria-label="Filter runs" placeholder="Filter runs…">
+      <nav id="runs" aria-label="Run history"></nav>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="route-picker">
+          <button type="button" id="roadmap-toggle" aria-controls="workspace-navigation" aria-expanded="false">Roadmap</button>
+          <select id="active-project" aria-label="Project"><option value="">All projects</option></select>
+          <select id="active-run" aria-label="Switch recorded run"><option value="">No run selected</option></select>
+        </div>
+        <details id="telemetry"><summary id="telemetry-toggle">Telemetry</summary><div id="telemetry-content"></div></details>
+        <div class="session-bar"><span class="session-badge" id="session-badge"></span><button id="sign-out" type="button" hidden>Sign out</button></div>
+      </header>
+      <section id="run-notifications" class="run-notifications" aria-label="Run notifications" hidden></section>
+      <main class="workspace">
+      <div class="heading">
+        <div><p class="eyebrow" id="workflow-kind">Run detail</p><h1 id="run-title">Run overview</h1></div>
+        <button class="new-run" id="open-launcher" type="button">+ New Project / Run</button>
+      </div>
+      <p id="notice" role="status">Loading runs…</p>
+      <div class="run-layout">
+        <div id="detail"></div>
+        <aside id="run-inspector" aria-label="Run evidence and logs"></aside>
+      </div>
+      </main>
+    </div>
+  </div>
+  <dialog class="launcher" id="launcher" aria-labelledby="launcher-title">
+    <form id="launch-form">
+      <header><div><p class="eyebrow">Workspace setup</p><h2 id="launcher-title">New Project / Run</h2></div>
+        <button type="button" id="close-launcher" aria-label="Close launcher">Close</button>
+      </header>
+      <p class="muted">Choose a versioned project and playbook, or define a new project.</p>
+      <label>Project<select name="project" required></select></label>
+      <div id="new-project-fields" hidden>
+        <label>Project name<input name="name" pattern="[a-z][a-z0-9\-]{0,39}" maxlength="40" placeholder="my-project"></label>
+        <label>Project kind<select name="kind"><option value="conversion">Conversion</option><option value="twin">Twin generation</option></select></label>
+        <label>Project YAML definition<textarea name="definition" rows="5" maxlength="16000" placeholder="Include source.commit and salvage.sources. For interactive parity, also provide sessionReadySelector and reviewed parityReadOnlyPaths."></textarea></label>
+      </div>
+      <label>Playbook<select name="playbook" required></select></label>
+      <label>Source Repo / Artifact URI<input name="source" maxlength="500" placeholder="https://… or a staged repository"></label>
+      <fieldset id="operator-settings"><legend>Conversion settings</legend>
+        <label>Target Repo<input name="target" type="url" maxlength="500" placeholder="https://…"></label>
+        <label>Auth Mode<select name="authMode"><option value="none">None</option><option value="interactive-novnc">Interactive noVNC Login</option></select></label>
+        <label>Session Timeout Pattern<input name="sessionTimeoutPattern" maxlength="120"></label>
+        <label>Keepalive Ping (mins)<input name="keepaliveMinutes" type="number" min="1" max="60" value="4"></label>
+        <label>Crawl page limit<input name="crawlPageLimit" type="number" min="1" max="2000" value="2000" required></label>
+        <label>Compute Profile<select name="computeProfile"></select></label>
+        <p id="compute-notice" class="muted"></p>
+        <label>Embedding Model<select name="embeddingModel"><option value="text-embedding-3-large">text-embedding-3-large</option></select></label>
+      </fieldset>
+      <label>Legacy App URL<input name="oldApplicationUrl" type="url" required maxlength="500" placeholder="http://localhost:18300/openmrs"></label>
+      <fieldset data-legacy-decisions hidden><legend>Legacy operator decisions</legend>
+        <div data-file-exclusion-candidates hidden>
+          <label>Unassigned paths in the selected run<select name="exclusionCandidate"></select></label>
+          <button name="reviewExclusion" type="button">Add path for review</button>
+          <p class="muted">Classification does not exclude a file. Enter a reason for each exclusion.</p>
+        </div>
+        <label>File exclusions (path, reason; tab-separated)<textarea name="fileExclusions" rows="3"></textarea></label>
+        <label>Library decisions (ID, keep/drop/out-of-scope/replace-with, replacement or blank, reason; tab-separated)<textarea name="libraryDecisions" rows="3"></textarea></label>
+        <label>Production schedule artifact path<input name="schedulePath" maxlength="500"></label>
+        <label>Production schedule SHA-256<input name="scheduleDigest" maxlength="64"></label>
+        <label>Database access<select name="databaseMode"><option value="not-configured">Not configured</option><option value="seed">Seed fixture</option><option value="secret-ref">Read-only corporate snapshot Secret</option></select></label>
+        <label>Seed path or Kubernetes Secret name (never enter credentials)<input name="databaseReference" maxlength="500"></label>
+        <label>Sanitized legacy export path (required for row parity)<input name="sanitizedExportPath" maxlength="500"></label>
+        <label>Sanitized legacy export SHA-256 (required for row parity)<input name="sanitizedExportDigest" maxlength="64" pattern="[0-9a-f]{64}"></label>
+        <button name="saveLegacyDecisions" type="button">Save legacy decisions</button>
+        <output aria-live="polite"></output>
+      </fieldset>
+      <label>Agent Runtime<select name="agentId" required></select></label>
+      <div class="launcher-models">
+        <label>Generation Model<select name="primary" required></select></label>
+        <label>Validation Model<select name="secondary" required></select></label>
+      </div>
+      <fieldset><legend>Modes</legend>
+        <label><input type="checkbox" name="sameLookAndFeel" checked>Same Look &amp; Feel (Visual &amp; UI Parity)</label>
+        <label><input type="checkbox" name="salvageAndDomainGraph" checked>Run Salvage &amp; Domain Graph (AGE + pgvector)</label>
+        <label><input type="checkbox" name="strictTwinParity" checked>Strict Twin Parity Gate</label>
+        <label id="source-only-setting" hidden><input type="checkbox" name="sourceOnly">Source-only (parity deferred; unverified candidate branch only)</label>
+        <div id="live-replay-setting" hidden>
+          <label><input type="checkbox" name="liveReplay" aria-describedby="live-replay-notice">Live replay for interactive enterprise conversion</label>
+          <p class="muted" id="live-replay-notice"></p>
+        </div>
+      </fieldset>
+      <p id="launch-notice" role="status"></p>
+      <footer><button id="start-run" type="submit">Start run</button></footer>
+    </form>
+  </dialog>
+</body>
+</html>

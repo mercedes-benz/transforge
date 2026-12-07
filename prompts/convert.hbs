@@ -1,0 +1,32 @@
+# Convert slice {{id}}
+{{scope}}
+
+You may write only: {{writeScopes}}.
+{{#if moduleLineLimit}}
+Keep all source modules in these scopes at or below {{moduleLineLimit}} lines, including inherited modules. Split oversized modules by subsystem; preserve behavior and do not minify to meet the limit.
+{{/if}}
+Read-only salvaged data is mounted at ./salvaged/. Use it. Use salvaged data; never invent replacements for items it provides.
+
+## Salvaged inputs for this slice
+{{summaries}}
+
+{{#if rules}}
+## Playbook implementation rules
+{{rules}}
+
+{{/if}}
+Acceptance scenarios that will be run in a browser: {{scenarios}}.
+{{#if failures}}
+
+The previous attempt failed validation. Fix exactly these problems:
+{{#each failures}}
+- {{this}}
+{{/each}}
+{{/if}}
+{{#if advisory}}
+
+Advisory observations from a browser explorer (not pass/fail; use them to understand the failures):
+{{#each advisory}}
+- {{this}}
+{{/each}}
+{{/if}}

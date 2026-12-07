@@ -1,0 +1,66 @@
+# Grants only the TF4 worker and Crossplane provider access to their workload resources.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: tf4-worker}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: tf4-worker-kubeconfig}
+data:
+  config: |
+    apiVersion: v1
+    kind: Config
+    current-context: worker
+    contexts:
+      - name: worker
+        context: {cluster: in-cluster, user: worker}
+    clusters:
+      - name: in-cluster
+        cluster:
+          server: https://kubernetes.default.svc
+          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    users:
+      - name: worker
+        user:
+          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: tf4-worker}
+rules:
+  - apiGroups: [tf4.transforge.io]
+    resources: [agentruns, agentassets]
+    verbs: [get, list, watch, create, patch, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: tf4-worker}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: tf4-worker}
+subjects:
+  - {kind: ServiceAccount, name: tf4-worker}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: tf4-provider-assets}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, patch, update, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: tf4-provider-assets}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: tf4-provider-assets}
+subjects:
+  - {kind: ServiceAccount, name: provider-kubernetes, namespace: crossplane-system}

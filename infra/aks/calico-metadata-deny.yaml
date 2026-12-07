@@ -1,0 +1,16 @@
+# Denies access to the node cloud metadata endpoint before namespace allow rules.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: crd.projectcalico.org/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-instance-metadata
+  namespace: transforge4
+spec:
+  order: 0
+  selector: all()
+  types: [Egress]
+  egress:
+    - action: Deny
+      destination:
+        nets: [169.254.169.254/32]

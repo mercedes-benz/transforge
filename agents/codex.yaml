@@ -1,0 +1,8 @@
+# Configures codex.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+id: codex
+label: Codex
+runtime: codex
+image: docker.io/tf4/agent-codex@sha256:f8b7c9ff2a5619e9c7b4ebf04c7407bcbb6ed55766ed263141d6a4ad40184c53
+skills: [source-fidelity]

@@ -1,0 +1,17 @@
+# Configures provider runtime.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata: {name: provider-kubernetes}
+spec:
+  serviceAccountTemplate:
+    metadata: {name: provider-kubernetes}
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              args: ["--poll=3s", "--sync=1m"]

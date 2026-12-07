@@ -1,0 +1,28 @@
+{
+  "contentType": "application/vnd.gorules.decision",
+  "nodes": [
+    { "id": "input", "name": "Iteration evidence", "type": "inputNode", "position": { "x": 0, "y": 0 } },
+    { "id": "transition", "name": "Iteration transition", "type": "decisionTableNode", "position": { "x": 250, "y": 0 },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          { "id": "passed", "name": "All checks passed", "field": "passed" },
+          { "id": "stagnant", "name": "Repeated unchanged failures reached the window", "field": "stagnationWindow > 0 and repeatedRounds >= stagnationWindow" },
+          { "id": "last", "name": "Attempt limit reached", "field": "iteration >= maxIterations" }
+        ],
+        "outputs": [{ "id": "next", "name": "Next action", "field": "next" }],
+        "rules": [
+          { "_id": "passed", "passed": "true", "stagnant": "", "last": "", "next": "\"passed\"" },
+          { "_id": "stagnated", "passed": "", "stagnant": "true", "last": "", "next": "\"stagnated\"" },
+          { "_id": "exhausted", "passed": "", "stagnant": "", "last": "true", "next": "\"exhausted\"" },
+          { "_id": "retry", "passed": "", "stagnant": "", "last": "", "next": "\"retry\"" }
+        ]
+      }
+    },
+    { "id": "output", "name": "Next action", "type": "outputNode", "position": { "x": 500, "y": 0 } }
+  ],
+  "edges": [
+    { "id": "input-transition", "type": "edge", "sourceId": "input", "targetId": "transition" },
+    { "id": "transition-output", "type": "edge", "sourceId": "transition", "targetId": "output" }
+  ]
+}

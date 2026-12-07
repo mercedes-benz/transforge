@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Provisions a restricted login for the restored TF4 databases.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+
+runtime_psql() {
+  k exec -i statefulset/postgres -- psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"
+}
+
+configure_runtime_database() {
+  set +x
+  local runtime_exists app_password database
+  runtime_exists=$(k get secret runtime-db --ignore-not-found -o name)
+  runtime_psql postgres <<'SQL'
+SELECT 1 / count(*) FROM pg_database WHERE datname = 'tf4_import';
+SELECT 'CREATE ROLE tf4_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tf4_app') \gexec
+SELECT 'CREATE ROLE tf4_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tf4_owner') \gexec
+ALTER DATABASE tf4 OWNER TO tf4_owner;
+ALTER DATABASE tf4_import OWNER TO tf4_owner;
+REVOKE CONNECT, TEMP ON DATABASE tf4, tf4_import FROM PUBLIC;
+GRANT CONNECT ON DATABASE tf4_import TO tf4_app;
+SQL
+  for database in tf4 tf4_import; do
+    runtime_psql "$database" < infra/aks/runtime-grants.sql
+  done
+  if [[ -z "$runtime_exists" ]]; then
+    app_password=$(openssl rand -hex 32)
+    printf '%s\n' '\password tf4_app' "$app_password" "$app_password" | runtime_psql postgres >/dev/null
+    local TF4_DATABASE_URL="postgresql://tf4_app:$app_password@postgres.transforge4.svc.cluster.local:5432/tf4_import"
+    export TF4_DATABASE_URL
+    create_runtime_secret runtime-db TF4_DATABASE_URL
+  fi
+}

@@ -1,0 +1,50 @@
+# Verifies TF4 pod image digests and signatures using the signing vault's public key.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: kyverno.io/v1
+kind: Policy
+metadata:
+  name: tf4-verify-images
+  namespace: transforge4
+  annotations:
+    pod-policies.kyverno.io/autogen-controllers: none
+spec:
+  background: true
+  emitWarning: true
+  rules:
+    - name: approved-registry-digests
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        failureAction: Audit
+        message: TF4 images must be digest-pinned references in the approved registry.
+        pattern:
+          spec:
+            containers:
+              - image: 'REGISTRY_HOST/transforge4/*@sha256:*'
+            =(initContainers):
+              - image: 'REGISTRY_HOST/transforge4/*@sha256:*'
+            =(ephemeralContainers):
+              - image: 'REGISTRY_HOST/transforge4/*@sha256:*'
+    - name: vault-signature
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      verifyImages:
+        - imageReferences: ['REGISTRY_HOST/transforge4/*']
+          imageRegistryCredentials:
+            providers: [default]
+            secrets: [kyverno/tf4-image-pull]
+          failureAction: Audit
+          mutateDigest: false
+          verifyDigest: true
+          required: true
+          attestors:
+            - entries:
+                - keys:
+                    publicKeys: SIGNING_PUBLIC_KEY
+                    rekor:
+                      ignoreTlog: true

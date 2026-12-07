@@ -1,0 +1,83 @@
+# Configures pop.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+name: pop
+source:
+  repo: https://github.com/jmechner/Prince-of-Persia-Apple-II
+  commit: 25243550b6e1d035d7b51b5d7e5114a83ebcb5c0
+target:
+  repo: /Users/BADPRAS/workspace/tf4-targets/pop.git
+  branch: main
+salvage:
+  sources:
+    art:
+      - 01 POP Source/Images/IMG.CHTAB1
+      - 01 POP Source/Images/IMG.CHTAB2
+      - 01 POP Source/Images/IMG.CHTAB3
+      - 01 POP Source/Images/IMG.CHTAB4.GD
+      - 01 POP Source/Images/IMG.CHTAB5
+      - 01 POP Source/Images/IMG.CHTAB6.A
+      - 01 POP Source/Images/IMG.CHTAB6.B
+      - 01 POP Source/Images/IMG.CHTAB7
+      - 01 POP Source/Images/IMG.BGTAB1.DUN
+      - 01 POP Source/Images/IMG.BGTAB2.DUN
+      - 01 POP Source/Source/HIRES.S
+      - 01 POP Source/Source/FRAMEDEF.S
+    animation:
+      - 01 POP Source/Source/FRAMEDEF.S
+      - 01 POP Source/Source/SEQTABLE.S
+      - 01 POP Source/Source/SEQDATA.S
+    gameplay:
+      - 01 POP Source/Source/CTRL.S
+      - 01 POP Source/Source/CTRLSUBS.S
+      - 01 POP Source/Source/MOVER.S
+      - 01 POP Source/Source/AUTO.S
+      - 01 POP Source/Source/SPECIALK.S
+      - 01 POP Source/Source/TOPCTRL.S
+      - 01 POP Source/Source/EQ.S
+      - 01 POP Source/Source/GAMEEQ.S
+      - 01 POP Source/Source/SUBS.S
+      - 01 POP Source/Source/GAMEBG.S
+      - 01 POP Source/Source/MOVEDATA.S
+      - 01 POP Source/Source/BGDATA.S
+      - 01 POP Source/Source/MISC.S
+      - 01 POP Source/Source/COLL.S
+      - 01 POP Source/Source/FRAMEADV.S
+      - 01 POP Source/Source/TABLES.S
+      - 01 POP Source/Source/GRAFIX.S
+    levels:
+      - 01 POP Source/Levels/LEVEL1
+      - 01 POP Source/Levels/LEVEL2
+      - 01 POP Source/Levels/LEVEL3
+      - 01 POP Source/Levels/LEVEL4
+      - 01 POP Source/Levels/LEVEL5
+      - 01 POP Source/Levels/LEVEL6
+      - 01 POP Source/Levels/LEVEL7
+      - 01 POP Source/Levels/LEVEL8
+      - 01 POP Source/Levels/LEVEL9
+      - 01 POP Source/Levels/LEVEL10
+      - 01 POP Source/Levels/LEVEL11
+      - 01 POP Source/Levels/LEVEL12
+      - 01 POP Source/Source/EQ.S
+    composition:
+      - 01 POP Source/Source/BGDATA.S
+      - 01 POP Source/Source/GRAFIX.S
+      - 01 POP Source/Source/HIRES.S
+      - 01 POP Source/Source/FRAMEADV.S
+      - 01 POP Source/Source/GAMEBG.S
+      - 01 POP Source/Source/TABLES.S
+    framemap:
+      - 01 POP Source/Source/FRAMEDEF.S
+    combat-art:
+      - 01 POP Source/Source/FRAMEDEF.S
+      - 01 POP Source/Source/CTRLSUBS.S
+    skeleton-art:
+      - 01 POP Source/Images/IMG.CHTAB4.SKEL
+      - 01 POP Source/Source/HIRES.S
+    sound:
+      - 01 POP Source/Source/SOUND.S
+      - 01 POP Source/Source/SOUNDNAMES.S
+assetPolicy: decoded-original
+assetPolicyApproval:
+  by: badru.prasanth
+  reason: internal demo, legal confirmation pending

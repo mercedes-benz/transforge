@@ -1,0 +1,68 @@
+# Checks TF4 source, publication readiness, and the runtime image.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412
+        env:
+          POSTGRES_USER: tf4
+          POSTGRES_PASSWORD: tf4-local-dev
+          POSTGRES_DB: tf4
+        ports: [54329:5432]
+        options: --health-cmd "pg_isready -U tf4 -d tf4" --health-interval 3s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Header check
+        run: node --import tsx --test tests/license-headers.test.ts
+      - name: Public reference scan
+        run: node --import tsx --test tests/publication-scan.test.ts
+
+  trivy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build runtime and save image
+        run: |
+          docker build -f infra/aks/runtime.Dockerfile -t tf4-runtime:ci .
+          docker save -o "$RUNNER_TEMP/tf4-runtime.tar" tf4-runtime:ci
+      - name: Trivy runtime scan
+        run: |
+          scanner=(docker run --rm -v "$RUNNER_TEMP/tf4-runtime.tar:/image.tar:ro"
+            docker.io/aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+            image --input /image.tar --db-repository public.ecr.aws/aquasecurity/trivy-db:2)
+          # Only unfixed Debian HIGH findings are report-only. CRITICAL and non-Debian HIGH still block.
+          "${scanner[@]}" --scanners vuln --severity HIGH,CRITICAL --format json > "$RUNNER_TEMP/tf4-vulnerabilities.json"
+          jq -e '
+            [.Results[] as $result | $result.Vulnerabilities[]? |
+              select(.Severity == "CRITICAL" or $result.Type != "debian" or (.FixedVersion // "") != "") |
+              {VulnerabilityID, PkgName, Severity, FixedVersion}] |
+            if length == 0 then true else .[] | debug | false end
+          ' "$RUNNER_TEMP/tf4-vulnerabilities.json"
+          "${scanner[@]}" --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1

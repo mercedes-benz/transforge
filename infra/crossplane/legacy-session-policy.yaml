@@ -1,0 +1,14 @@
+# Configures legacy session policy.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: legacy-session-no-ingress
+  namespace: tf4
+spec:
+  podSelector:
+    matchLabels:
+      tf4.transforge.io/runtime: legacy-browser
+  policyTypes: [Ingress]
+  ingress: []

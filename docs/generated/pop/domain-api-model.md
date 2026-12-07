@@ -1,0 +1,588 @@
+<!-- Documents domain api model. -->
+<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-License-Identifier: EPL-2.0 -->
+# Apple II 6502 assembly game to HTML5 canvas — domain api model
+
+Run: shadow-1796426445861
+
+291 nodes; 750 edges.
+
+- levels/level-1-room-01 (legacy-graph): level-1-room-01
+- levels/level-1-room-02 (legacy-graph): level-1-room-02
+- levels/level-1-room-03 (legacy-graph): level-1-room-03
+- levels/level-1-room-04 (legacy-graph): level-1-room-04
+- levels/level-1-room-05 (legacy-graph): level-1-room-05
+- levels/level-1-room-06 (legacy-graph): level-1-room-06
+- levels/level-1-room-07 (legacy-graph): level-1-room-07
+- levels/level-1-room-08 (legacy-graph): level-1-room-08
+- levels/level-1-room-09 (legacy-graph): level-1-room-09
+- levels/level-1-room-10 (legacy-graph): level-1-room-10
+- levels/level-1-room-11 (legacy-graph): level-1-room-11
+- levels/level-1-room-12 (legacy-graph): level-1-room-12
+- levels/level-1-room-13 (legacy-graph): level-1-room-13
+- levels/level-1-room-14 (legacy-graph): level-1-room-14
+- levels/level-1-room-15 (legacy-graph): level-1-room-15
+- levels/level-1-room-16 (legacy-graph): level-1-room-16
+- levels/level-1-room-17 (legacy-graph): level-1-room-17
+- levels/level-1-room-18 (legacy-graph): level-1-room-18
+- levels/level-1-room-19 (legacy-graph): level-1-room-19
+- levels/level-1-room-20 (legacy-graph): level-1-room-20
+- levels/level-1-room-21 (legacy-graph): level-1-room-21
+- levels/level-1-room-22 (legacy-graph): level-1-room-22
+- levels/level-1-room-23 (legacy-graph): level-1-room-23
+- levels/level-1-room-24 (legacy-graph): level-1-room-24
+- levels/level-2-room-01 (legacy-graph): level-2-room-01
+- levels/level-2-room-02 (legacy-graph): level-2-room-02
+- levels/level-2-room-03 (legacy-graph): level-2-room-03
+- levels/level-2-room-04 (legacy-graph): level-2-room-04
+- levels/level-2-room-05 (legacy-graph): level-2-room-05
+- levels/level-2-room-06 (legacy-graph): level-2-room-06
+- levels/level-2-room-07 (legacy-graph): level-2-room-07
+- levels/level-2-room-08 (legacy-graph): level-2-room-08
+- levels/level-2-room-09 (legacy-graph): level-2-room-09
+- levels/level-2-room-10 (legacy-graph): level-2-room-10
+- levels/level-2-room-11 (legacy-graph): level-2-room-11
+- levels/level-2-room-12 (legacy-graph): level-2-room-12
+- levels/level-2-room-13 (legacy-graph): level-2-room-13
+- levels/level-2-room-14 (legacy-graph): level-2-room-14
+- levels/level-2-room-15 (legacy-graph): level-2-room-15
+- levels/level-2-room-16 (legacy-graph): level-2-room-16
+- levels/level-2-room-17 (legacy-graph): level-2-room-17
+- levels/level-2-room-18 (legacy-graph): level-2-room-18
+- levels/level-2-room-19 (legacy-graph): level-2-room-19
+- levels/level-2-room-20 (legacy-graph): level-2-room-20
+- levels/level-2-room-21 (legacy-graph): level-2-room-21
+- levels/level-2-room-22 (legacy-graph): level-2-room-22
+- levels/level-2-room-23 (legacy-graph): level-2-room-23
+- levels/level-2-room-24 (legacy-graph): level-2-room-24
+- levels/level-3-room-01 (legacy-graph): level-3-room-01
+- levels/level-3-room-02 (legacy-graph): level-3-room-02
+- levels/level-3-room-03 (legacy-graph): level-3-room-03
+- levels/level-3-room-04 (legacy-graph): level-3-room-04
+- levels/level-3-room-05 (legacy-graph): level-3-room-05
+- levels/level-3-room-06 (legacy-graph): level-3-room-06
+- levels/level-3-room-07 (legacy-graph): level-3-room-07
+- levels/level-3-room-08 (legacy-graph): level-3-room-08
+- levels/level-3-room-09 (legacy-graph): level-3-room-09
+- levels/level-3-room-10 (legacy-graph): level-3-room-10
+- levels/level-3-room-11 (legacy-graph): level-3-room-11
+- levels/level-3-room-12 (legacy-graph): level-3-room-12
+- levels/level-3-room-13 (legacy-graph): level-3-room-13
+- levels/level-3-room-14 (legacy-graph): level-3-room-14
+- levels/level-3-room-15 (legacy-graph): level-3-room-15
+- levels/level-3-room-16 (legacy-graph): level-3-room-16
+- levels/level-3-room-17 (legacy-graph): level-3-room-17
+- levels/level-3-room-18 (legacy-graph): level-3-room-18
+- levels/level-3-room-19 (legacy-graph): level-3-room-19
+- levels/level-3-room-20 (legacy-graph): level-3-room-20
+- levels/level-3-room-21 (legacy-graph): level-3-room-21
+- levels/level-3-room-22 (legacy-graph): level-3-room-22
+- levels/level-3-room-23 (legacy-graph): level-3-room-23
+- levels/level-3-room-24 (legacy-graph): level-3-room-24
+- levels/level-4-room-01 (legacy-graph): level-4-room-01
+- levels/level-4-room-02 (legacy-graph): level-4-room-02
+- levels/level-4-room-03 (legacy-graph): level-4-room-03
+- levels/level-4-room-04 (legacy-graph): level-4-room-04
+- levels/level-4-room-05 (legacy-graph): level-4-room-05
+- levels/level-4-room-06 (legacy-graph): level-4-room-06
+- levels/level-4-room-07 (legacy-graph): level-4-room-07
+- levels/level-4-room-08 (legacy-graph): level-4-room-08
+- levels/level-4-room-09 (legacy-graph): level-4-room-09
+- levels/level-4-room-10 (legacy-graph): level-4-room-10
+- levels/level-4-room-11 (legacy-graph): level-4-room-11
+- levels/level-4-room-12 (legacy-graph): level-4-room-12
+- levels/level-4-room-13 (legacy-graph): level-4-room-13
+- levels/level-4-room-14 (legacy-graph): level-4-room-14
+- levels/level-4-room-15 (legacy-graph): level-4-room-15
+- levels/level-4-room-16 (legacy-graph): level-4-room-16
+- levels/level-4-room-17 (legacy-graph): level-4-room-17
+- levels/level-4-room-18 (legacy-graph): level-4-room-18
+- levels/level-4-room-19 (legacy-graph): level-4-room-19
+- levels/level-4-room-20 (legacy-graph): level-4-room-20
+- levels/level-4-room-21 (legacy-graph): level-4-room-21
+- levels/level-4-room-22 (legacy-graph): level-4-room-22
+- levels/level-4-room-23 (legacy-graph): level-4-room-23
+- levels/level-4-room-24 (legacy-graph): level-4-room-24
+- levels/level-5-room-01 (legacy-graph): level-5-room-01
+- levels/level-5-room-02 (legacy-graph): level-5-room-02
+- levels/level-5-room-03 (legacy-graph): level-5-room-03
+- levels/level-5-room-04 (legacy-graph): level-5-room-04
+- levels/level-5-room-05 (legacy-graph): level-5-room-05
+- levels/level-5-room-06 (legacy-graph): level-5-room-06
+- levels/level-5-room-07 (legacy-graph): level-5-room-07
+- levels/level-5-room-08 (legacy-graph): level-5-room-08
+- levels/level-5-room-09 (legacy-graph): level-5-room-09
+- levels/level-5-room-10 (legacy-graph): level-5-room-10
+- levels/level-5-room-11 (legacy-graph): level-5-room-11
+- levels/level-5-room-12 (legacy-graph): level-5-room-12
+- levels/level-5-room-13 (legacy-graph): level-5-room-13
+- levels/level-5-room-14 (legacy-graph): level-5-room-14
+- levels/level-5-room-15 (legacy-graph): level-5-room-15
+- levels/level-5-room-16 (legacy-graph): level-5-room-16
+- levels/level-5-room-17 (legacy-graph): level-5-room-17
+- levels/level-5-room-18 (legacy-graph): level-5-room-18
+- levels/level-5-room-19 (legacy-graph): level-5-room-19
+- levels/level-5-room-20 (legacy-graph): level-5-room-20
+- levels/level-5-room-21 (legacy-graph): level-5-room-21
+- levels/level-5-room-22 (legacy-graph): level-5-room-22
+- levels/level-5-room-23 (legacy-graph): level-5-room-23
+- levels/level-5-room-24 (legacy-graph): level-5-room-24
+- levels/level-6-room-01 (legacy-graph): level-6-room-01
+- levels/level-6-room-02 (legacy-graph): level-6-room-02
+- levels/level-6-room-03 (legacy-graph): level-6-room-03
+- levels/level-6-room-04 (legacy-graph): level-6-room-04
+- levels/level-6-room-05 (legacy-graph): level-6-room-05
+- levels/level-6-room-06 (legacy-graph): level-6-room-06
+- levels/level-6-room-07 (legacy-graph): level-6-room-07
+- levels/level-6-room-08 (legacy-graph): level-6-room-08
+- levels/level-6-room-09 (legacy-graph): level-6-room-09
+- levels/level-6-room-10 (legacy-graph): level-6-room-10
+- levels/level-6-room-11 (legacy-graph): level-6-room-11
+- levels/level-6-room-12 (legacy-graph): level-6-room-12
+- levels/level-6-room-13 (legacy-graph): level-6-room-13
+- levels/level-6-room-14 (legacy-graph): level-6-room-14
+- levels/level-6-room-15 (legacy-graph): level-6-room-15
+- levels/level-6-room-16 (legacy-graph): level-6-room-16
+- levels/level-6-room-17 (legacy-graph): level-6-room-17
+- levels/level-6-room-18 (legacy-graph): level-6-room-18
+- levels/level-6-room-19 (legacy-graph): level-6-room-19
+- levels/level-6-room-20 (legacy-graph): level-6-room-20
+- levels/level-6-room-21 (legacy-graph): level-6-room-21
+- levels/level-6-room-22 (legacy-graph): level-6-room-22
+- levels/level-6-room-23 (legacy-graph): level-6-room-23
+- levels/level-6-room-24 (legacy-graph): level-6-room-24
+- levels/level-7-room-01 (legacy-graph): level-7-room-01
+- levels/level-7-room-02 (legacy-graph): level-7-room-02
+- levels/level-7-room-03 (legacy-graph): level-7-room-03
+- levels/level-7-room-04 (legacy-graph): level-7-room-04
+- levels/level-7-room-05 (legacy-graph): level-7-room-05
+- levels/level-7-room-06 (legacy-graph): level-7-room-06
+- levels/level-7-room-07 (legacy-graph): level-7-room-07
+- levels/level-7-room-08 (legacy-graph): level-7-room-08
+- levels/level-7-room-09 (legacy-graph): level-7-room-09
+- levels/level-7-room-10 (legacy-graph): level-7-room-10
+- levels/level-7-room-11 (legacy-graph): level-7-room-11
+- levels/level-7-room-12 (legacy-graph): level-7-room-12
+- levels/level-7-room-13 (legacy-graph): level-7-room-13
+- levels/level-7-room-14 (legacy-graph): level-7-room-14
+- levels/level-7-room-15 (legacy-graph): level-7-room-15
+- levels/level-7-room-16 (legacy-graph): level-7-room-16
+- levels/level-7-room-17 (legacy-graph): level-7-room-17
+- levels/level-7-room-18 (legacy-graph): level-7-room-18
+- levels/level-7-room-19 (legacy-graph): level-7-room-19
+- levels/level-7-room-20 (legacy-graph): level-7-room-20
+- levels/level-7-room-21 (legacy-graph): level-7-room-21
+- levels/level-7-room-22 (legacy-graph): level-7-room-22
+- levels/level-7-room-23 (legacy-graph): level-7-room-23
+- levels/level-7-room-24 (legacy-graph): level-7-room-24
+- levels/level-8-room-01 (legacy-graph): level-8-room-01
+- levels/level-8-room-02 (legacy-graph): level-8-room-02
+- levels/level-8-room-03 (legacy-graph): level-8-room-03
+- levels/level-8-room-04 (legacy-graph): level-8-room-04
+- levels/level-8-room-05 (legacy-graph): level-8-room-05
+- levels/level-8-room-06 (legacy-graph): level-8-room-06
+- levels/level-8-room-07 (legacy-graph): level-8-room-07
+- levels/level-8-room-08 (legacy-graph): level-8-room-08
+- levels/level-8-room-09 (legacy-graph): level-8-room-09
+- levels/level-8-room-10 (legacy-graph): level-8-room-10
+- levels/level-8-room-11 (legacy-graph): level-8-room-11
+- levels/level-8-room-12 (legacy-graph): level-8-room-12
+- levels/level-8-room-13 (legacy-graph): level-8-room-13
+- levels/level-8-room-14 (legacy-graph): level-8-room-14
+- levels/level-8-room-15 (legacy-graph): level-8-room-15
+- levels/level-8-room-16 (legacy-graph): level-8-room-16
+- levels/level-8-room-17 (legacy-graph): level-8-room-17
+- levels/level-8-room-18 (legacy-graph): level-8-room-18
+- levels/level-8-room-19 (legacy-graph): level-8-room-19
+- levels/level-8-room-20 (legacy-graph): level-8-room-20
+- levels/level-8-room-21 (legacy-graph): level-8-room-21
+- levels/level-8-room-22 (legacy-graph): level-8-room-22
+- levels/level-8-room-23 (legacy-graph): level-8-room-23
+- levels/level-8-room-24 (legacy-graph): level-8-room-24
+- levels/level-9-room-01 (legacy-graph): level-9-room-01
+- levels/level-9-room-02 (legacy-graph): level-9-room-02
+- levels/level-9-room-03 (legacy-graph): level-9-room-03
+- levels/level-9-room-04 (legacy-graph): level-9-room-04
+- levels/level-9-room-05 (legacy-graph): level-9-room-05
+- levels/level-9-room-06 (legacy-graph): level-9-room-06
+- levels/level-9-room-07 (legacy-graph): level-9-room-07
+- levels/level-9-room-08 (legacy-graph): level-9-room-08
+- levels/level-9-room-09 (legacy-graph): level-9-room-09
+- levels/level-9-room-10 (legacy-graph): level-9-room-10
+- levels/level-9-room-11 (legacy-graph): level-9-room-11
+- levels/level-9-room-12 (legacy-graph): level-9-room-12
+- levels/level-9-room-13 (legacy-graph): level-9-room-13
+- levels/level-9-room-14 (legacy-graph): level-9-room-14
+- levels/level-9-room-15 (legacy-graph): level-9-room-15
+- levels/level-9-room-16 (legacy-graph): level-9-room-16
+- levels/level-9-room-17 (legacy-graph): level-9-room-17
+- levels/level-9-room-18 (legacy-graph): level-9-room-18
+- levels/level-9-room-19 (legacy-graph): level-9-room-19
+- levels/level-9-room-20 (legacy-graph): level-9-room-20
+- levels/level-9-room-21 (legacy-graph): level-9-room-21
+- levels/level-9-room-22 (legacy-graph): level-9-room-22
+- levels/level-9-room-23 (legacy-graph): level-9-room-23
+- levels/level-9-room-24 (legacy-graph): level-9-room-24
+- levels/level-10-room-01 (legacy-graph): level-10-room-01
+- levels/level-10-room-02 (legacy-graph): level-10-room-02
+- levels/level-10-room-03 (legacy-graph): level-10-room-03
+- levels/level-10-room-04 (legacy-graph): level-10-room-04
+- levels/level-10-room-05 (legacy-graph): level-10-room-05
+- levels/level-10-room-06 (legacy-graph): level-10-room-06
+- levels/level-10-room-07 (legacy-graph): level-10-room-07
+- levels/level-10-room-08 (legacy-graph): level-10-room-08
+- levels/level-10-room-09 (legacy-graph): level-10-room-09
+- levels/level-10-room-10 (legacy-graph): level-10-room-10
+- levels/level-10-room-11 (legacy-graph): level-10-room-11
+- levels/level-10-room-12 (legacy-graph): level-10-room-12
+- levels/level-10-room-13 (legacy-graph): level-10-room-13
+- levels/level-10-room-14 (legacy-graph): level-10-room-14
+- levels/level-10-room-15 (legacy-graph): level-10-room-15
+- levels/level-10-room-16 (legacy-graph): level-10-room-16
+- levels/level-10-room-17 (legacy-graph): level-10-room-17
+- levels/level-10-room-18 (legacy-graph): level-10-room-18
+- levels/level-10-room-19 (legacy-graph): level-10-room-19
+- levels/level-10-room-20 (legacy-graph): level-10-room-20
+- levels/level-10-room-21 (legacy-graph): level-10-room-21
+- levels/level-10-room-22 (legacy-graph): level-10-room-22
+- levels/level-10-room-23 (legacy-graph): level-10-room-23
+- levels/level-10-room-24 (legacy-graph): level-10-room-24
+- levels/level-11-room-01 (legacy-graph): level-11-room-01
+- levels/level-11-room-02 (legacy-graph): level-11-room-02
+- levels/level-11-room-03 (legacy-graph): level-11-room-03
+- levels/level-11-room-04 (legacy-graph): level-11-room-04
+- levels/level-11-room-05 (legacy-graph): level-11-room-05
+- levels/level-11-room-06 (legacy-graph): level-11-room-06
+- levels/level-11-room-07 (legacy-graph): level-11-room-07
+- levels/level-11-room-08 (legacy-graph): level-11-room-08
+- levels/level-11-room-09 (legacy-graph): level-11-room-09
+- levels/level-11-room-10 (legacy-graph): level-11-room-10
+- levels/level-11-room-11 (legacy-graph): level-11-room-11
+- levels/level-11-room-12 (legacy-graph): level-11-room-12
+- levels/level-11-room-13 (legacy-graph): level-11-room-13
+- levels/level-11-room-14 (legacy-graph): level-11-room-14
+- levels/level-11-room-15 (legacy-graph): level-11-room-15
+- levels/level-11-room-16 (legacy-graph): level-11-room-16
+- levels/level-11-room-17 (legacy-graph): level-11-room-17
+- levels/level-11-room-18 (legacy-graph): level-11-room-18
+- levels/level-11-room-19 (legacy-graph): level-11-room-19
+- levels/level-11-room-20 (legacy-graph): level-11-room-20
+- levels/level-11-room-21 (legacy-graph): level-11-room-21
+- levels/level-11-room-22 (legacy-graph): level-11-room-22
+- levels/level-11-room-23 (legacy-graph): level-11-room-23
+- levels/level-11-room-24 (legacy-graph): level-11-room-24
+- levels/level-12-room-01 (legacy-graph): level-12-room-01
+- levels/level-12-room-02 (legacy-graph): level-12-room-02
+- levels/level-12-room-03 (legacy-graph): level-12-room-03
+- levels/level-12-room-04 (legacy-graph): level-12-room-04
+- levels/level-12-room-05 (legacy-graph): level-12-room-05
+- levels/level-12-room-06 (legacy-graph): level-12-room-06
+- levels/level-12-room-07 (legacy-graph): level-12-room-07
+- levels/level-12-room-08 (legacy-graph): level-12-room-08
+- levels/level-12-room-09 (legacy-graph): level-12-room-09
+- levels/level-12-room-10 (legacy-graph): level-12-room-10
+- levels/level-12-room-11 (legacy-graph): level-12-room-11
+- levels/level-12-room-12 (legacy-graph): level-12-room-12
+- levels/level-12-room-13 (legacy-graph): level-12-room-13
+- levels/level-12-room-14 (legacy-graph): level-12-room-14
+- levels/level-12-room-15 (legacy-graph): level-12-room-15
+- levels/level-12-room-16 (legacy-graph): level-12-room-16
+- levels/level-12-room-17 (legacy-graph): level-12-room-17
+- levels/level-12-room-18 (legacy-graph): level-12-room-18
+- levels/level-12-room-19 (legacy-graph): level-12-room-19
+- levels/level-12-room-20 (legacy-graph): level-12-room-20
+- levels/level-12-room-21 (legacy-graph): level-12-room-21
+- levels/level-12-room-22 (legacy-graph): level-12-room-22
+- levels/level-12-room-23 (legacy-graph): level-12-room-23
+- levels/level-12-room-24 (legacy-graph): level-12-room-24
+- conversion/s15-shadow-mirror (target-conversion): s15-shadow-mirror
+- conversion/s16-shadow-appearances (target-conversion): s16-shadow-appearances
+- conversion/s17-shadow-reunion (target-conversion): s17-shadow-reunion
+
+- levels/level-1-room-01 → levels/level-1-room-05 (left); levels/level-1-room-02 (down)
+- levels/level-1-room-02 → levels/level-1-room-06 (left); levels/level-1-room-03 (right); levels/level-1-room-01 (up)
+- levels/level-1-room-03 → levels/level-1-room-02 (left); levels/level-1-room-09 (right)
+- levels/level-1-room-04 → levels/level-1-room-19 (left); levels/level-1-room-14 (right); levels/level-1-room-20 (up)
+- levels/level-1-room-05 → levels/level-1-room-21 (left); levels/level-1-room-01 (right); levels/level-1-room-06 (down)
+- levels/level-1-room-06 → levels/level-1-room-08 (left); levels/level-1-room-02 (right); levels/level-1-room-05 (up)
+- levels/level-1-room-07 → levels/level-1-room-20 (left); levels/level-1-room-08 (right); levels/level-1-room-17 (up); levels/level-1-room-14 (down)
+- levels/level-1-room-08 → levels/level-1-room-07 (left); levels/level-1-room-06 (right); levels/level-1-room-21 (up); levels/level-1-room-11 (down)
+- levels/level-1-room-09 → levels/level-1-room-03 (left)
+- levels/level-1-room-10 → levels/level-1-room-19 (right); levels/level-1-room-15 (up)
+- levels/level-1-room-11 → levels/level-1-room-14 (left); levels/level-1-room-08 (up)
+- levels/level-1-room-12 → levels/level-1-room-15 (left); levels/level-1-room-20 (right); levels/level-1-room-16 (up); levels/level-1-room-19 (down)
+- levels/level-1-room-13 → levels/level-1-room-22 (left); levels/level-1-room-16 (right); levels/level-1-room-18 (down)
+- levels/level-1-room-14 → levels/level-1-room-04 (left); levels/level-1-room-11 (right); levels/level-1-room-07 (up)
+- levels/level-1-room-15 → levels/level-1-room-12 (right); levels/level-1-room-22 (up); levels/level-1-room-10 (down)
+- levels/level-1-room-16 → levels/level-1-room-22 (left); levels/level-1-room-23 (right); levels/level-1-room-12 (down)
+- levels/level-1-room-17 → levels/level-1-room-23 (left); levels/level-1-room-21 (right); levels/level-1-room-07 (down)
+- levels/level-1-room-18 → levels/level-1-room-15 (left); levels/level-1-room-12 (right); levels/level-1-room-13 (up); levels/level-1-room-19 (down)
+- levels/level-1-room-19 → levels/level-1-room-10 (left); levels/level-1-room-04 (right); levels/level-1-room-12 (up)
+- levels/level-1-room-20 → levels/level-1-room-12 (left); levels/level-1-room-07 (right); levels/level-1-room-23 (up); levels/level-1-room-04 (down)
+- levels/level-1-room-21 → levels/level-1-room-17 (left); levels/level-1-room-05 (right); levels/level-1-room-08 (down)
+- levels/level-1-room-22 → levels/level-1-room-16 (right); levels/level-1-room-15 (down)
+- levels/level-1-room-23 → levels/level-1-room-16 (left); levels/level-1-room-17 (right); levels/level-1-room-20 (down)
+- levels/level-1-room-24 → levels/level-1-room-09 (left)
+- levels/level-2-room-01 → levels/level-2-room-06 (right); levels/level-2-room-22 (up)
+- levels/level-2-room-02 → levels/level-2-room-21 (right); levels/level-2-room-09 (up)
+- levels/level-2-room-03 → levels/level-2-room-22 (left); levels/level-2-room-06 (down)
+- levels/level-2-room-04 → levels/level-2-room-06 (left); levels/level-2-room-05 (right); levels/level-2-room-10 (down)
+- levels/level-2-room-05 → levels/level-2-room-04 (left)
+- levels/level-2-room-06 → levels/level-2-room-01 (left); levels/level-2-room-04 (right); levels/level-2-room-03 (up)
+- levels/level-2-room-07 → levels/level-2-room-13 (left); levels/level-2-room-18 (right)
+- levels/level-2-room-08 → levels/level-2-room-12 (left); levels/level-2-room-13 (down)
+- levels/level-2-room-09 → levels/level-2-room-23 (right); levels/level-2-room-02 (down)
+- levels/level-2-room-10 → levels/level-2-room-04 (up)
+- levels/level-2-room-11 → levels/level-2-room-18 (left); levels/level-2-room-22 (right)
+- levels/level-2-room-12 → levels/level-2-room-20 (left); levels/level-2-room-08 (right); levels/level-2-room-15 (down)
+- levels/level-2-room-13 → levels/level-2-room-15 (left); levels/level-2-room-07 (right); levels/level-2-room-08 (up)
+- levels/level-2-room-14 → levels/level-2-room-21 (up)
+- levels/level-2-room-15 → levels/level-2-room-16 (left); levels/level-2-room-13 (right); levels/level-2-room-12 (up); levels/level-2-room-17 (down)
+- levels/level-2-room-16 → levels/level-2-room-19 (left); levels/level-2-room-15 (right); levels/level-2-room-20 (up)
+- levels/level-2-room-17 → levels/level-2-room-15 (up)
+- levels/level-2-room-18 → levels/level-2-room-07 (left); levels/level-2-room-11 (right)
+- levels/level-2-room-19 → levels/level-2-room-21 (left); levels/level-2-room-16 (right); levels/level-2-room-24 (up)
+- levels/level-2-room-20 → levels/level-2-room-24 (left); levels/level-2-room-12 (right); levels/level-2-room-16 (down)
+- levels/level-2-room-21 → levels/level-2-room-02 (left); levels/level-2-room-19 (right); levels/level-2-room-23 (up); levels/level-2-room-14 (down)
+- levels/level-2-room-22 → levels/level-2-room-11 (left); levels/level-2-room-03 (right); levels/level-2-room-01 (down)
+- levels/level-2-room-23 → levels/level-2-room-09 (left); levels/level-2-room-24 (right); levels/level-2-room-21 (down)
+- levels/level-2-room-24 → levels/level-2-room-23 (left); levels/level-2-room-20 (right); levels/level-2-room-19 (down)
+- levels/level-3-room-01 → levels/level-3-room-05 (left); levels/level-3-room-02 (right); levels/level-3-room-03 (down)
+- levels/level-3-room-02 → levels/level-3-room-01 (left); levels/level-3-room-07 (right); levels/level-3-room-04 (down)
+- levels/level-3-room-03 → levels/level-3-room-06 (left); levels/level-3-room-04 (right); levels/level-3-room-01 (up); levels/level-3-room-20 (down)
+- levels/level-3-room-04 → levels/level-3-room-03 (left); levels/level-3-room-22 (right); levels/level-3-room-02 (up); levels/level-3-room-21 (down)
+- levels/level-3-room-05 → levels/level-3-room-01 (right); levels/level-3-room-06 (down)
+- levels/level-3-room-06 → levels/level-3-room-03 (right); levels/level-3-room-05 (up)
+- levels/level-3-room-07 → levels/level-3-room-02 (left); levels/level-3-room-10 (right); levels/level-3-room-22 (down)
+- levels/level-3-room-08 → levels/level-3-room-19 (right); levels/level-3-room-20 (up)
+- levels/level-3-room-09 → levels/level-3-room-22 (left); levels/level-3-room-12 (right); levels/level-3-room-10 (up)
+- levels/level-3-room-10 → levels/level-3-room-07 (left); levels/level-3-room-11 (right); levels/level-3-room-09 (down)
+- levels/level-3-room-11 → levels/level-3-room-10 (left); levels/level-3-room-14 (right); levels/level-3-room-12 (down)
+- levels/level-3-room-12 → levels/level-3-room-09 (left); levels/level-3-room-13 (right); levels/level-3-room-11 (up)
+- levels/level-3-room-13 → levels/level-3-room-12 (left); levels/level-3-room-17 (right); levels/level-3-room-14 (up)
+- levels/level-3-room-14 → levels/level-3-room-11 (left); levels/level-3-room-18 (right); levels/level-3-room-13 (down)
+- levels/level-3-room-15 → levels/level-3-room-16 (right); levels/level-3-room-18 (down)
+- levels/level-3-room-16 → levels/level-3-room-15 (left)
+- levels/level-3-room-17 → levels/level-3-room-13 (left); levels/level-3-room-18 (up)
+- levels/level-3-room-18 → levels/level-3-room-14 (left); levels/level-3-room-15 (up); levels/level-3-room-17 (down)
+- levels/level-3-room-19 → levels/level-3-room-08 (left); levels/level-3-room-21 (up)
+- levels/level-3-room-20 → levels/level-3-room-21 (right); levels/level-3-room-03 (up); levels/level-3-room-08 (down)
+- levels/level-3-room-21 → levels/level-3-room-20 (left); levels/level-3-room-04 (up); levels/level-3-room-19 (down)
+- levels/level-3-room-22 → levels/level-3-room-04 (left); levels/level-3-room-09 (right); levels/level-3-room-07 (up)
+- levels/level-3-room-23 → levels/level-3-room-04 (left); levels/level-3-room-22 (right); levels/level-3-room-24 (up)
+- levels/level-3-room-24 → levels/level-3-room-02 (left); levels/level-3-room-07 (right); levels/level-3-room-16 (up); levels/level-3-room-23 (down)
+- levels/level-4-room-01 → levels/level-4-room-08 (left); levels/level-4-room-02 (right); levels/level-4-room-03 (down)
+- levels/level-4-room-02 → levels/level-4-room-01 (left); levels/level-4-room-05 (right); levels/level-4-room-22 (down)
+- levels/level-4-room-03 → levels/level-4-room-10 (left); levels/level-4-room-22 (right); levels/level-4-room-01 (up)
+- levels/level-4-room-04 → levels/level-4-room-07 (left); levels/level-4-room-11 (right); levels/level-4-room-12 (down)
+- levels/level-4-room-05 → levels/level-4-room-02 (left); levels/level-4-room-06 (right); levels/level-4-room-21 (down)
+- levels/level-4-room-06 → levels/level-4-room-05 (left); levels/level-4-room-24 (right)
+- levels/level-4-room-07 → levels/level-4-room-24 (left); levels/level-4-room-04 (right); levels/level-4-room-14 (down)
+- levels/level-4-room-08 → levels/level-4-room-09 (left); levels/level-4-room-01 (right); levels/level-4-room-10 (down)
+- levels/level-4-room-09 → levels/level-4-room-16 (left); levels/level-4-room-08 (right); levels/level-4-room-18 (down)
+- levels/level-4-room-10 → levels/level-4-room-18 (left); levels/level-4-room-03 (right); levels/level-4-room-08 (up)
+- levels/level-4-room-11 → levels/level-4-room-04 (left); levels/level-4-room-13 (down)
+- levels/level-4-room-12 → levels/level-4-room-14 (left); levels/level-4-room-13 (right); levels/level-4-room-04 (up)
+- levels/level-4-room-13 → levels/level-4-room-12 (left); levels/level-4-room-11 (up); levels/level-4-room-20 (down)
+- levels/level-4-room-14 → levels/level-4-room-15 (left); levels/level-4-room-12 (right); levels/level-4-room-07 (up)
+- levels/level-4-room-15 → levels/level-4-room-14 (right); levels/level-4-room-24 (up)
+- levels/level-4-room-16 → levels/level-4-room-23 (left); levels/level-4-room-09 (right); levels/level-4-room-17 (down)
+- levels/level-4-room-17 → levels/level-4-room-18 (right); levels/level-4-room-16 (up); levels/level-4-room-19 (down)
+- levels/level-4-room-18 → levels/level-4-room-17 (left); levels/level-4-room-10 (right); levels/level-4-room-09 (up)
+- levels/level-4-room-19 → levels/level-4-room-17 (up)
+- levels/level-4-room-20 → levels/level-4-room-13 (up)
+- levels/level-4-room-21 → levels/level-4-room-22 (left); levels/level-4-room-05 (up)
+- levels/level-4-room-22 → levels/level-4-room-03 (left); levels/level-4-room-21 (right); levels/level-4-room-02 (up)
+- levels/level-4-room-23 → levels/level-4-room-16 (right)
+- levels/level-4-room-24 → levels/level-4-room-06 (left); levels/level-4-room-07 (right); levels/level-4-room-15 (down)
+- levels/level-5-room-01 → levels/level-5-room-03 (left); levels/level-5-room-24 (down)
+- levels/level-5-room-02 → levels/level-5-room-16 (left); levels/level-5-room-12 (right); levels/level-5-room-04 (down)
+- levels/level-5-room-03 → levels/level-5-room-01 (right); levels/level-5-room-11 (down)
+- levels/level-5-room-04 → levels/level-5-room-20 (left); levels/level-5-room-02 (up)
+- levels/level-5-room-05 → levels/level-5-room-01 (right)
+- levels/level-5-room-07 → levels/level-5-room-08 (left); levels/level-5-room-09 (right); levels/level-5-room-10 (up)
+- levels/level-5-room-08 → levels/level-5-room-12 (left); levels/level-5-room-07 (right); levels/level-5-room-13 (up)
+- levels/level-5-room-09 → levels/level-5-room-07 (left); levels/level-5-room-11 (up); levels/level-5-room-21 (down)
+- levels/level-5-room-10 → levels/level-5-room-13 (left); levels/level-5-room-11 (right); levels/level-5-room-07 (down)
+- levels/level-5-room-11 → levels/level-5-room-10 (left); levels/level-5-room-24 (right); levels/level-5-room-09 (down)
+- levels/level-5-room-12 → levels/level-5-room-02 (left); levels/level-5-room-08 (right)
+- levels/level-5-room-13 → levels/level-5-room-10 (right); levels/level-5-room-14 (up); levels/level-5-room-08 (down)
+- levels/level-5-room-14 → levels/level-5-room-13 (down)
+- levels/level-5-room-15 → levels/level-5-room-18 (left); levels/level-5-room-16 (right); levels/level-5-room-17 (down)
+- levels/level-5-room-16 → levels/level-5-room-15 (left); levels/level-5-room-02 (right); levels/level-5-room-20 (down)
+- levels/level-5-room-17 → levels/level-5-room-20 (right); levels/level-5-room-15 (up)
+- levels/level-5-room-18 → levels/level-5-room-23 (left); levels/level-5-room-15 (right)
+- levels/level-5-room-19 → levels/level-5-room-09 (left); levels/level-5-room-01 (right); levels/level-5-room-13 (down)
+- levels/level-5-room-20 → levels/level-5-room-17 (left); levels/level-5-room-04 (right); levels/level-5-room-16 (up); levels/level-5-room-22 (down)
+- levels/level-5-room-21 → levels/level-5-room-09 (up)
+- levels/level-5-room-22 → levels/level-5-room-20 (up)
+- levels/level-5-room-23 → levels/level-5-room-18 (right)
+- levels/level-5-room-24 → levels/level-5-room-11 (left)
+- levels/level-6-room-01 → levels/level-6-room-05 (left); levels/level-6-room-18 (right); levels/level-6-room-03 (down)
+- levels/level-6-room-02 → levels/level-6-room-15 (left); levels/level-6-room-24 (right)
+- levels/level-6-room-03 → levels/level-6-room-09 (right); levels/level-6-room-01 (up)
+- levels/level-6-room-04 → levels/level-6-room-06 (left); levels/level-6-room-15 (right); levels/level-6-room-08 (down)
+- levels/level-6-room-05 → levels/level-6-room-01 (right)
+- levels/level-6-room-06 → levels/level-6-room-18 (left); levels/level-6-room-15 (right); levels/level-6-room-07 (down)
+- levels/level-6-room-07 → levels/level-6-room-09 (left); levels/level-6-room-23 (right); levels/level-6-room-06 (up); levels/level-6-room-11 (down)
+- levels/level-6-room-08 → levels/level-6-room-07 (left); levels/level-6-room-23 (right); levels/level-6-room-04 (up)
+- levels/level-6-room-09 → levels/level-6-room-03 (left); levels/level-6-room-07 (right); levels/level-6-room-18 (up)
+- levels/level-6-room-10 → levels/level-6-room-24 (left); levels/level-6-room-12 (down)
+- levels/level-6-room-11 → levels/level-6-room-07 (up)
+- levels/level-6-room-12 → levels/level-6-room-10 (up)
+- levels/level-6-room-13 → levels/level-6-room-10 (right); levels/level-6-room-14 (up); levels/level-6-room-08 (down)
+- levels/level-6-room-14 → levels/level-6-room-13 (down)
+- levels/level-6-room-15 → levels/level-6-room-06 (left); levels/level-6-room-02 (right); levels/level-6-room-23 (down)
+- levels/level-6-room-16 → levels/level-6-room-15 (left); levels/level-6-room-02 (right)
+- levels/level-6-room-17 → levels/level-6-room-20 (right); levels/level-6-room-15 (up)
+- levels/level-6-room-18 → levels/level-6-room-01 (left); levels/level-6-room-06 (right); levels/level-6-room-09 (down)
+- levels/level-6-room-19 → levels/level-6-room-09 (left); levels/level-6-room-01 (right); levels/level-6-room-13 (down)
+- levels/level-6-room-20 → levels/level-6-room-17 (left); levels/level-6-room-04 (right); levels/level-6-room-16 (up); levels/level-6-room-22 (down)
+- levels/level-6-room-21 → levels/level-6-room-09 (up)
+- levels/level-6-room-22 → levels/level-6-room-02 (left); levels/level-6-room-24 (right)
+- levels/level-6-room-23 → levels/level-6-room-07 (left); levels/level-6-room-15 (up)
+- levels/level-6-room-24 → levels/level-6-room-02 (left); levels/level-6-room-10 (right)
+- levels/level-7-room-01 → levels/level-7-room-16 (left); levels/level-7-room-02 (right); levels/level-7-room-17 (up); levels/level-7-room-03 (down)
+- levels/level-7-room-02 → levels/level-7-room-01 (left); levels/level-7-room-07 (right); levels/level-7-room-04 (down)
+- levels/level-7-room-03 → levels/level-7-room-04 (right); levels/level-7-room-01 (up)
+- levels/level-7-room-04 → levels/level-7-room-03 (left); levels/level-7-room-06 (right); levels/level-7-room-02 (up)
+- levels/level-7-room-05 → levels/level-7-room-18 (right); levels/level-7-room-08 (up)
+- levels/level-7-room-06 → levels/level-7-room-04 (left); levels/level-7-room-08 (right); levels/level-7-room-07 (up)
+- levels/level-7-room-07 → levels/level-7-room-02 (left); levels/level-7-room-09 (right); levels/level-7-room-06 (down)
+- levels/level-7-room-08 → levels/level-7-room-06 (left); levels/level-7-room-11 (right); levels/level-7-room-09 (up); levels/level-7-room-05 (down)
+- levels/level-7-room-09 → levels/level-7-room-07 (left); levels/level-7-room-10 (right); levels/level-7-room-23 (up); levels/level-7-room-08 (down)
+- levels/level-7-room-10 → levels/level-7-room-09 (left); levels/level-7-room-12 (right); levels/level-7-room-22 (up); levels/level-7-room-11 (down)
+- levels/level-7-room-11 → levels/level-7-room-08 (left); levels/level-7-room-13 (right); levels/level-7-room-10 (up); levels/level-7-room-18 (down)
+- levels/level-7-room-12 → levels/level-7-room-10 (left); levels/level-7-room-19 (right); levels/level-7-room-24 (up); levels/level-7-room-13 (down)
+- levels/level-7-room-13 → levels/level-7-room-11 (left); levels/level-7-room-20 (right); levels/level-7-room-12 (up)
+- levels/level-7-room-14 → levels/level-7-room-19 (left); levels/level-7-room-15 (down)
+- levels/level-7-room-15 → levels/level-7-room-20 (left); levels/level-7-room-14 (up); levels/level-7-room-21 (down)
+- levels/level-7-room-16 → levels/level-7-room-01 (right)
+- levels/level-7-room-17 → levels/level-7-room-01 (down)
+- levels/level-7-room-18 → levels/level-7-room-05 (left); levels/level-7-room-11 (up)
+- levels/level-7-room-19 → levels/level-7-room-12 (left); levels/level-7-room-14 (right); levels/level-7-room-20 (down)
+- levels/level-7-room-20 → levels/level-7-room-13 (left); levels/level-7-room-15 (right); levels/level-7-room-19 (up)
+- levels/level-7-room-21 → levels/level-7-room-15 (up)
+- levels/level-7-room-22 → levels/level-7-room-23 (left); levels/level-7-room-24 (right); levels/level-7-room-10 (down)
+- levels/level-7-room-23 → levels/level-7-room-22 (right); levels/level-7-room-09 (down)
+- levels/level-7-room-24 → levels/level-7-room-22 (left); levels/level-7-room-12 (down)
+- levels/level-8-room-01 → levels/level-8-room-05 (left); levels/level-8-room-02 (right); levels/level-8-room-03 (down)
+- levels/level-8-room-02 → levels/level-8-room-01 (left); levels/level-8-room-04 (down)
+- levels/level-8-room-03 → levels/level-8-room-06 (left); levels/level-8-room-04 (right); levels/level-8-room-01 (up)
+- levels/level-8-room-04 → levels/level-8-room-03 (left); levels/level-8-room-16 (right); levels/level-8-room-02 (up)
+- levels/level-8-room-05 → levels/level-8-room-07 (left); levels/level-8-room-01 (right); levels/level-8-room-06 (down)
+- levels/level-8-room-06 → levels/level-8-room-08 (left); levels/level-8-room-03 (right); levels/level-8-room-05 (up)
+- levels/level-8-room-07 → levels/level-8-room-05 (right); levels/level-8-room-08 (down)
+- levels/level-8-room-08 → levels/level-8-room-06 (right); levels/level-8-room-07 (up)
+- levels/level-8-room-09 → levels/level-8-room-18 (up); levels/level-8-room-10 (down)
+- levels/level-8-room-10 → levels/level-8-room-09 (up)
+- levels/level-8-room-11 → levels/level-8-room-14 (right); levels/level-8-room-12 (down)
+- levels/level-8-room-12 → levels/level-8-room-16 (left); levels/level-8-room-13 (right)
+- levels/level-8-room-13 → levels/level-8-room-12 (left); levels/level-8-room-22 (right); levels/level-8-room-14 (up)
+- levels/level-8-room-14 → levels/level-8-room-21 (right); levels/level-8-room-13 (down)
+- levels/level-8-room-15 → levels/level-8-room-01 (left); levels/level-8-room-02 (right); levels/level-8-room-04 (down)
+- levels/level-8-room-16 → levels/level-8-room-04 (left); levels/level-8-room-12 (right)
+- levels/level-8-room-17 → levels/level-8-room-18 (down)
+- levels/level-8-room-18 → levels/level-8-room-24 (left); levels/level-8-room-17 (up); levels/level-8-room-09 (down)
+- levels/level-8-room-19 → levels/level-8-room-20 (left); levels/level-8-room-17 (right); levels/level-8-room-24 (down)
+- levels/level-8-room-20 → levels/level-8-room-21 (left); levels/level-8-room-23 (down)
+- levels/level-8-room-21 → levels/level-8-room-14 (left); levels/level-8-room-20 (right); levels/level-8-room-22 (down)
+- levels/level-8-room-22 → levels/level-8-room-13 (left); levels/level-8-room-23 (right); levels/level-8-room-21 (up)
+- levels/level-8-room-23 → levels/level-8-room-22 (left); levels/level-8-room-24 (right); levels/level-8-room-20 (up)
+- levels/level-8-room-24 → levels/level-8-room-23 (left); levels/level-8-room-18 (right)
+- levels/level-9-room-01 → levels/level-9-room-23 (right); levels/level-9-room-24 (up)
+- levels/level-9-room-02 → levels/level-9-room-23 (left); levels/level-9-room-05 (right); levels/level-9-room-03 (up); levels/level-9-room-04 (down)
+- levels/level-9-room-03 → levels/level-9-room-21 (left); levels/level-9-room-08 (right); levels/level-9-room-19 (up); levels/level-9-room-02 (down)
+- levels/level-9-room-04 → levels/level-9-room-09 (right); levels/level-9-room-02 (up)
+- levels/level-9-room-05 → levels/level-9-room-02 (left); levels/level-9-room-13 (right); levels/level-9-room-08 (up); levels/level-9-room-09 (down)
+- levels/level-9-room-06 → levels/level-9-room-10 (right); levels/level-9-room-07 (down)
+- levels/level-9-room-07 → levels/level-9-room-24 (right); levels/level-9-room-06 (up)
+- levels/level-9-room-08 → levels/level-9-room-03 (left); levels/level-9-room-12 (right); levels/level-9-room-17 (up); levels/level-9-room-05 (down)
+- levels/level-9-room-09 → levels/level-9-room-04 (left); levels/level-9-room-11 (right); levels/level-9-room-05 (up)
+- levels/level-9-room-10 → levels/level-9-room-06 (left); levels/level-9-room-22 (right); levels/level-9-room-24 (down)
+- levels/level-9-room-11 → levels/level-9-room-09 (left); levels/level-9-room-14 (right); levels/level-9-room-13 (up)
+- levels/level-9-room-12 → levels/level-9-room-08 (left); levels/level-9-room-16 (right); levels/level-9-room-18 (up); levels/level-9-room-13 (down)
+- levels/level-9-room-13 → levels/level-9-room-05 (left); levels/level-9-room-15 (right); levels/level-9-room-12 (up); levels/level-9-room-11 (down)
+- levels/level-9-room-14 → levels/level-9-room-11 (left); levels/level-9-room-15 (up)
+- levels/level-9-room-15 → levels/level-9-room-13 (left); levels/level-9-room-16 (up); levels/level-9-room-14 (down)
+- levels/level-9-room-16 → levels/level-9-room-12 (left); levels/level-9-room-20 (right); levels/level-9-room-15 (down)
+- levels/level-9-room-17 → levels/level-9-room-19 (left); levels/level-9-room-18 (right); levels/level-9-room-08 (down)
+- levels/level-9-room-18 → levels/level-9-room-17 (left); levels/level-9-room-12 (down)
+- levels/level-9-room-19 → levels/level-9-room-22 (left); levels/level-9-room-17 (right); levels/level-9-room-03 (down)
+- levels/level-9-room-20 → levels/level-9-room-16 (left)
+- levels/level-9-room-21 → levels/level-9-room-24 (left); levels/level-9-room-03 (right); levels/level-9-room-22 (up); levels/level-9-room-23 (down)
+- levels/level-9-room-22 → levels/level-9-room-10 (left); levels/level-9-room-19 (right); levels/level-9-room-21 (down)
+- levels/level-9-room-23 → levels/level-9-room-01 (left); levels/level-9-room-02 (right); levels/level-9-room-21 (up)
+- levels/level-9-room-24 → levels/level-9-room-07 (left); levels/level-9-room-21 (right); levels/level-9-room-10 (up); levels/level-9-room-01 (down)
+- levels/level-10-room-01 → levels/level-10-room-05 (left); levels/level-10-room-02 (right); levels/level-10-room-03 (down)
+- levels/level-10-room-02 → levels/level-10-room-01 (left); levels/level-10-room-07 (right); levels/level-10-room-13 (up); levels/level-10-room-04 (down)
+- levels/level-10-room-03 → levels/level-10-room-04 (right); levels/level-10-room-01 (up)
+- levels/level-10-room-04 → levels/level-10-room-03 (left); levels/level-10-room-20 (right); levels/level-10-room-02 (up)
+- levels/level-10-room-05 → levels/level-10-room-08 (left); levels/level-10-room-01 (right); levels/level-10-room-11 (up)
+- levels/level-10-room-06 → levels/level-10-room-11 (left); levels/level-10-room-13 (right); levels/level-10-room-01 (down)
+- levels/level-10-room-07 → levels/level-10-room-02 (left); levels/level-10-room-10 (right); levels/level-10-room-18 (up); levels/level-10-room-20 (down)
+- levels/level-10-room-08 → levels/level-10-room-09 (left); levels/level-10-room-05 (right); levels/level-10-room-12 (up)
+- levels/level-10-room-09 → levels/level-10-room-08 (right)
+- levels/level-10-room-10 → levels/level-10-room-07 (left); levels/level-10-room-14 (right); levels/level-10-room-19 (up)
+- levels/level-10-room-11 → levels/level-10-room-12 (left); levels/level-10-room-05 (down)
+- levels/level-10-room-12 → levels/level-10-room-11 (right); levels/level-10-room-08 (down)
+- levels/level-10-room-13 → levels/level-10-room-18 (right); levels/level-10-room-02 (down)
+- levels/level-10-room-14 → levels/level-10-room-10 (left); levels/level-10-room-15 (right); levels/level-10-room-16 (up)
+- levels/level-10-room-15 → levels/level-10-room-14 (left); levels/level-10-room-17 (up)
+- levels/level-10-room-16 → levels/level-10-room-19 (left); levels/level-10-room-17 (right); levels/level-10-room-14 (down)
+- levels/level-10-room-17 → levels/level-10-room-16 (left); levels/level-10-room-15 (down)
+- levels/level-10-room-18 → levels/level-10-room-13 (left); levels/level-10-room-19 (right); levels/level-10-room-07 (down)
+- levels/level-10-room-19 → levels/level-10-room-18 (left); levels/level-10-room-16 (right); levels/level-10-room-10 (down)
+- levels/level-10-room-20 → levels/level-10-room-04 (left); levels/level-10-room-07 (up)
+- levels/level-10-room-21 → levels/level-10-room-03 (left); levels/level-10-room-05 (right)
+- levels/level-10-room-22 → levels/level-10-room-18 (left); levels/level-10-room-19 (right); levels/level-10-room-14 (down)
+- levels/level-10-room-23 → levels/level-10-room-20 (left); levels/level-10-room-24 (right); levels/level-10-room-12 (down)
+- levels/level-10-room-24 → levels/level-10-room-23 (left); levels/level-10-room-04 (right); levels/level-10-room-10 (down)
+- levels/level-11-room-01 → levels/level-11-room-06 (left); levels/level-11-room-15 (right); levels/level-11-room-08 (up); levels/level-11-room-03 (down)
+- levels/level-11-room-02 → levels/level-11-room-15 (left); levels/level-11-room-19 (right); levels/level-11-room-07 (up); levels/level-11-room-04 (down)
+- levels/level-11-room-03 → levels/level-11-room-10 (left); levels/level-11-room-01 (up); levels/level-11-room-23 (down)
+- levels/level-11-room-04 → levels/level-11-room-21 (right); levels/level-11-room-02 (up)
+- levels/level-11-room-05 → levels/level-11-room-11 (right); levels/level-11-room-24 (up)
+- levels/level-11-room-06 → levels/level-11-room-17 (left); levels/level-11-room-01 (right); levels/level-11-room-09 (up); levels/level-11-room-10 (down)
+- levels/level-11-room-07 → levels/level-11-room-14 (left); levels/level-11-room-02 (down)
+- levels/level-11-room-08 → levels/level-11-room-09 (left); levels/level-11-room-14 (right); levels/level-11-room-01 (down)
+- levels/level-11-room-09 → levels/level-11-room-12 (left); levels/level-11-room-08 (right); levels/level-11-room-06 (down)
+- levels/level-11-room-10 → levels/level-11-room-03 (right); levels/level-11-room-06 (up)
+- levels/level-11-room-11 → levels/level-11-room-05 (left); levels/level-11-room-16 (up)
+- levels/level-11-room-12 → levels/level-11-room-09 (right); levels/level-11-room-17 (down)
+- levels/level-11-room-13 → levels/level-11-room-16 (left)
+- levels/level-11-room-14 → levels/level-11-room-08 (left); levels/level-11-room-07 (right); levels/level-11-room-15 (down)
+- levels/level-11-room-15 → levels/level-11-room-01 (left); levels/level-11-room-02 (right); levels/level-11-room-14 (up)
+- levels/level-11-room-16 → levels/level-11-room-24 (left); levels/level-11-room-13 (right); levels/level-11-room-11 (down)
+- levels/level-11-room-17 → levels/level-11-room-06 (right); levels/level-11-room-12 (up)
+- levels/level-11-room-18 → levels/level-11-room-16 (left)
+- levels/level-11-room-19 → levels/level-11-room-02 (left); levels/level-11-room-22 (right); levels/level-11-room-21 (down)
+- levels/level-11-room-20 → levels/level-11-room-22 (down)
+- levels/level-11-room-21 → levels/level-11-room-04 (left); levels/level-11-room-19 (up)
+- levels/level-11-room-22 → levels/level-11-room-19 (left); levels/level-11-room-24 (right); levels/level-11-room-20 (up)
+- levels/level-11-room-23 → levels/level-11-room-03 (up)
+- levels/level-11-room-24 → levels/level-11-room-22 (left); levels/level-11-room-16 (right); levels/level-11-room-05 (down)
+- levels/level-12-room-01 → levels/level-12-room-09 (right); levels/level-12-room-07 (up); levels/level-12-room-03 (down)
+- levels/level-12-room-02 → levels/level-12-room-13 (left); levels/level-12-room-15 (right); levels/level-12-room-10 (up); levels/level-12-room-21 (down)
+- levels/level-12-room-03 → levels/level-12-room-04 (right); levels/level-12-room-01 (up)
+- levels/level-12-room-04 → levels/level-12-room-03 (left); levels/level-12-room-09 (up)
+- levels/level-12-room-05 → levels/level-12-room-22 (left); levels/level-12-room-20 (down)
+- levels/level-12-room-06 → levels/level-12-room-12 (right); levels/level-12-room-18 (up); levels/level-12-room-07 (down)
+- levels/level-12-room-07 → levels/level-12-room-08 (right); levels/level-12-room-06 (up); levels/level-12-room-01 (down)
+- levels/level-12-room-08 → levels/level-12-room-07 (left); levels/level-12-room-24 (right); levels/level-12-room-12 (up); levels/level-12-room-09 (down)
+- levels/level-12-room-09 → levels/level-12-room-01 (left); levels/level-12-room-08 (up); levels/level-12-room-04 (down)
+- levels/level-12-room-10 → levels/level-12-room-16 (left); levels/level-12-room-22 (right); levels/level-12-room-02 (down)
+- levels/level-12-room-11 → levels/level-12-room-21 (right); levels/level-12-room-13 (up); levels/level-12-room-17 (down)
+- levels/level-12-room-12 → levels/level-12-room-06 (left); levels/level-12-room-14 (right); levels/level-12-room-19 (up); levels/level-12-room-08 (down)
+- levels/level-12-room-13 → levels/level-12-room-23 (left); levels/level-12-room-02 (right); levels/level-12-room-16 (up); levels/level-12-room-11 (down)
+- levels/level-12-room-14 → levels/level-12-room-12 (left); levels/level-12-room-24 (down)
+- levels/level-12-room-15 → levels/level-12-room-02 (left); levels/level-12-room-20 (right); levels/level-12-room-22 (up); levels/level-12-room-18 (down)
+- levels/level-12-room-16 → levels/level-12-room-10 (right); levels/level-12-room-13 (down)
+- levels/level-12-room-17 → levels/level-12-room-11 (up)
+- levels/level-12-room-18 → levels/level-12-room-21 (left); levels/level-12-room-19 (right); levels/level-12-room-15 (up); levels/level-12-room-06 (down)
+- levels/level-12-room-19 → levels/level-12-room-18 (left); levels/level-12-room-20 (up); levels/level-12-room-12 (down)
+- levels/level-12-room-20 → levels/level-12-room-15 (left); levels/level-12-room-05 (up); levels/level-12-room-19 (down)
+- levels/level-12-room-21 → levels/level-12-room-11 (left); levels/level-12-room-18 (right); levels/level-12-room-02 (up)
+- levels/level-12-room-22 → levels/level-12-room-10 (left); levels/level-12-room-05 (right); levels/level-12-room-15 (down)
+- levels/level-12-room-23 → levels/level-12-room-13 (right)
+- levels/level-12-room-24 → levels/level-12-room-08 (left); levels/level-12-room-14 (up)

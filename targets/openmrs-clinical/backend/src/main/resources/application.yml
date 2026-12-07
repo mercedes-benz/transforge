@@ -1,0 +1,63 @@
+# Configures application.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+server:
+  address: ${SERVER_ADDRESS}
+  port: ${PORT}
+  error:
+    include-message: never
+    include-exception: false
+    include-binding-errors: never
+    include-stacktrace: never
+
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  flyway:
+    url: ${SPRING_DATASOURCE_URL}
+    user: ${SPRING_FLYWAY_USER}
+    password: ${SPRING_FLYWAY_PASSWORD}
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate.default_batch_fetch_size: 32
+    hibernate:
+      ddl-auto: validate
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${ISSUER_URI}
+          audiences:
+            - ${API_AUDIENCE}
+
+clinical:
+  public-origin: ${PUBLIC_ORIGIN}
+  api-audience: ${API_AUDIENCE}
+  client-id: ${OIDC_CLIENT_ID}
+  viewer-role: ${VIEWER_REALM_ROLE}
+  clinician-role: ${CLINICIAN_REALM_ROLE}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+    access:
+      default: none
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+      show-components: never
+  health:
+    defaults:
+      enabled: false
+    ping:
+      enabled: true
+
+logging:
+  level:
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"

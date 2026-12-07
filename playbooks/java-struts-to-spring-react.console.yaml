@@ -1,0 +1,14 @@
+# Configures java struts to spring react console.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+workflow: tf4.run
+steps:
+  - { id: inventory, title: Discover legacy inventory, operations: ["prepare", "inventory:deterministic-plan"], panels: [timeline] }
+  - { id: nfr, title: Lock NFR contract and inventory decisions, operations: ["nfr:"], states: [waiting_nfr_contract, provisioning-nfr-twins], panels: [timeline] }
+  - { id: auth, title: Sign in to legacy, operations: ["legacy:browser", "legacy:sign-in"], states: [connecting_legacy, waiting_auth, ready, waiting_source_only], panels: [timeline] }
+  - { id: replay, title: Review operator decisions and replay, operations: ["operator-decisions:", "legacy:lock-crawl-allowlist", "legacy:replay-discovery", "legacy:lock-replay"], states: [waiting_operator_decisions, waiting_replay_allowlist, discovering_legacy, waiting_replay_manifest], panels: [timeline] }
+  - { id: convert, title: Generate candidate, operations: ["convert:"], states: [converting-enterprise-draft, converting], panels: [turns, slices, compiler] }
+  - { id: validate, title: Compare baseline and candidate, states: [waiting_mutation_approval], panels: [api, rows, roles, browser, images] }
+  - { id: promote, title: Inspect publication, states: [published-parity-pending], panels: [promotion, docs] }
+parityEngines: []
+previews: []

@@ -1,0 +1,16 @@
+# Configures azure.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+# Copy to azure.local and export only operator-reviewed values. Credentials belong in a secret manager.
+TF4_AZURE_SUBSCRIPTION=
+TF4_AZURE_RESOURCE_GROUP=
+TF4_AZURE_CLUSTER=
+TF4_AZURE_LOCATION=
+TF4_AZURE_REGISTRY=
+TF4_CONSOLE_PUBLIC_IP=
+TF4_CONSOLE_PUBLIC_IP_NAME=
+TF4_CONSOLE_INGRESS_CIDRS=
+TF4_MIGRATION_RUN_IDS=
+TF4_KUBECONFIG=
+TF4_KUBE_CONTEXT=
+TF4_PROJECTS_DIR=

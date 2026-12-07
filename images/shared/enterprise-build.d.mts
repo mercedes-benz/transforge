@@ -1,0 +1,9 @@
+// Declares types for enterprise builds.
+// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-License-Identifier: EPL-2.0
+/** Returns dependency Names. */
+export function dependencyNames(maven: unknown, npm: unknown): string[];
+/** Returns maven Mirror Settings. */
+export function mavenMirrorSettings(url: unknown, offline?: boolean): string;
+/** Returns offline Maven Miss. */
+export function offlineMavenMiss(log: string): string | undefined;

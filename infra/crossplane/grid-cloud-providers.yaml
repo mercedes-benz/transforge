@@ -1,0 +1,32 @@
+# Configures grid cloud providers.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata: { name: provider-aws-eks }
+spec:
+  package: xpkg.upbound.io/upbound/provider-aws-eks:v2.0.0
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata: { name: provider-aws-rds }
+spec:
+  package: xpkg.upbound.io/upbound/provider-aws-rds:v2.0.0
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata: { name: provider-aws-s3 }
+spec:
+  package: xpkg.upbound.io/upbound/provider-aws-s3:v2.0.0
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata: { name: provider-azure-containerservice }
+spec:
+  package: xpkg.upbound.io/upbound/provider-azure-containerservice:v2.0.0
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata: { name: provider-azure-dbforpostgresql }
+spec:
+  package: xpkg.upbound.io/upbound/provider-azure-dbforpostgresql:v2.0.0

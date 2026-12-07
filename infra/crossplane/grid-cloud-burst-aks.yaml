@@ -1,0 +1,197 @@
+# Configures grid cloud burst aks.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: transforgegrid-cloud-burst-aks
+  labels: { tf4.transforge.io/grid: cloud-burst }
+spec:
+  compositeTypeRef: { apiVersion: tf4.transforge.io/v1alpha1, kind: TransforgeGrid }
+  mode: Pipeline
+  pipeline:
+    - step: dbos-scaler
+      functionRef: { name: function-patch-and-transform }
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: scaler-auth
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: { name: in-cluster, kind: ProviderConfig }
+                forProvider:
+                  manifest:
+                    apiVersion: keda.sh/v1alpha1
+                    kind: TriggerAuthentication
+                    metadata: {}
+                    spec:
+                      secretTargetRef:
+                        - { parameter: connection, name: placeholder, key: connection }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.namespace, toFieldPath: spec.forProvider.manifest.metadata.namespace }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.scalerSecret, toFieldPath: "spec.forProvider.manifest.spec.secretTargetRef[0].name" }
+          - name: queue-scaler
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: { name: in-cluster, kind: ProviderConfig }
+                forProvider:
+                  manifest:
+                    apiVersion: keda.sh/v1alpha1
+                    kind: ScaledObject
+                    metadata: {}
+                    spec:
+                      scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: placeholder }
+                      minReplicaCount: 1
+                      maxReplicaCount: 20
+                      pollingInterval: 15
+                      advanced:
+                        horizontalPodAutoscalerConfig:
+                          behavior:
+                            scaleDown:
+                              selectPolicy: Disabled
+                      triggers:
+                        - type: postgresql
+                          metadata:
+                            query: >-
+                              SELECT count(*) FROM dbos.workflow_status
+                              WHERE queue_name = 'tf4-runs' AND status = 'ENQUEUED'
+                            targetQueryValue: "1"
+                          authenticationRef: { name: placeholder }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.namespace, toFieldPath: spec.forProvider.manifest.metadata.namespace }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.workerDeployment, toFieldPath: spec.forProvider.manifest.spec.scaleTargetRef.name }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: "spec.forProvider.manifest.spec.triggers[0].authenticationRef.name" }
+          - name: node-pool
+            base:
+              apiVersion: containerservice.azure.m.upbound.io/v1beta1
+              kind: KubernetesClusterNodePool
+              metadata: { annotations: { crossplane.io/external-name: tf4burst } }
+              spec:
+                providerConfigRef: { name: placeholder, kind: ProviderConfig }
+                managementPolicies: [Observe, Create, Update, LateInitialize]
+                initProvider: { nodeCount: 1 }
+                forProvider:
+                  vmSize: Standard_D4s_v5
+                  mode: User
+                  autoScalingEnabled: true
+                  minCount: 1
+                  maxCount: 20
+                  nodePublicIpEnabled: false
+                  nodeLabels: { tf4.transforge.io/pool: burst }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.provider, toFieldPath: "spec.providerConfigRef.name", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.clusterId, toFieldPath: "spec.forProvider.kubernetesClusterId", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.nodeSubnet, toFieldPath: "spec.forProvider.vnetSubnetId", policy: { fromFieldPath: Required } }
+          - name: postgres
+            base:
+              apiVersion: dbforpostgresql.azure.m.upbound.io/v1beta1
+              kind: FlexibleServer
+              spec:
+                providerConfigRef: { name: placeholder, kind: ProviderConfig }
+                managementPolicies: [Observe, Create, Update, LateInitialize]
+                writeConnectionSecretToRef: { name: placeholder }
+                forProvider:
+                  version: "16"
+                  administratorLogin: tf4admin
+                  administratorPasswordSecretRef: { name: placeholder, key: password }
+                  authentication: { passwordAuthEnabled: true }
+                  skuName: GP_Standard_D4s_v3
+                  storageMb: 65536
+                  autoGrowEnabled: true
+                  backupRetentionDays: 7
+                  publicNetworkAccessEnabled: false
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.provider, toFieldPath: "spec.providerConfigRef.name", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.postgresName, toFieldPath: "metadata.annotations[crossplane.io/external-name]", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.postgresAdminSecret, toFieldPath: "spec.forProvider.administratorPasswordSecretRef.name", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.region, toFieldPath: "spec.forProvider.location", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.resourceGroup, toFieldPath: "spec.forProvider.resourceGroupName", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.databaseSubnet, toFieldPath: "spec.forProvider.delegatedSubnetId", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.databaseDnsZone, toFieldPath: "spec.forProvider.privateDnsZoneId", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.postgresName, toFieldPath: "spec.writeConnectionSecretToRef.name", policy: { fromFieldPath: Required }, transforms: [{ type: string, string: { type: Format, fmt: "%s-db-admin" } }] }
+          - name: postgres-database
+            base:
+              apiVersion: dbforpostgresql.azure.m.upbound.io/v1beta1
+              kind: FlexibleServerDatabase
+              metadata: { annotations: { crossplane.io/external-name: tf4 } }
+              spec:
+                providerConfigRef: { name: placeholder, kind: ProviderConfig }
+                managementPolicies: [Observe, Create, Update, LateInitialize]
+                forProvider:
+                  charset: UTF8
+                  serverIdSelector: { matchControllerRef: true }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.aks.provider, toFieldPath: spec.providerConfigRef.name, policy: { fromFieldPath: Required } }
+          - name: bindings
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: { name: in-cluster, kind: ProviderConfig }
+                forProvider:
+                  manifest:
+                    apiVersion: v1
+                    kind: ConfigMap
+                    metadata: {}
+                    data:
+                      TF4_ARTIFACT_BUCKET: placeholder
+                      AWS_REGION: placeholder
+                      TF4_POSTGRES_ADMIN_SECRET_NAME: placeholder
+                      TF4_SCALER_SECRET_NAME: placeholder
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name, transforms: [{ type: string, string: { type: Format, fmt: "%s-bindings" } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.namespace, toFieldPath: spec.forProvider.manifest.metadata.namespace }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.bucketName, toFieldPath: spec.forProvider.manifest.data.TF4_ARTIFACT_BUCKET, policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.awsRegion, toFieldPath: spec.forProvider.manifest.data.AWS_REGION, policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.postgresName, toFieldPath: spec.forProvider.manifest.data.TF4_POSTGRES_ADMIN_SECRET_NAME, policy: { fromFieldPath: Required }, transforms: [{ type: string, string: { type: Format, fmt: "%s-db-admin" } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.scalerSecret, toFieldPath: spec.forProvider.manifest.data.TF4_SCALER_SECRET_NAME }
+          - name: artifacts
+            base:
+              apiVersion: s3.aws.m.upbound.io/v1beta1
+              kind: Bucket
+              spec:
+                providerConfigRef: { name: placeholder, kind: ProviderConfig }
+                managementPolicies: [Observe, Create, Update, LateInitialize]
+                forProvider:
+                  forceDestroy: false
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.awsProvider, toFieldPath: "spec.providerConfigRef.name", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.awsRegion, toFieldPath: "spec.forProvider.region", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.bucketName, toFieldPath: "metadata.annotations[crossplane.io/external-name]", policy: { fromFieldPath: Required } }
+          - name: artifact-access
+            base:
+              apiVersion: s3.aws.m.upbound.io/v1beta1
+              kind: BucketPublicAccessBlock
+              spec:
+                providerConfigRef: { name: placeholder, kind: ProviderConfig }
+                managementPolicies: [Observe, Create, Update, LateInitialize]
+                forProvider:
+                  blockPublicAcls: true
+                  blockPublicPolicy: true
+                  ignorePublicAcls: true
+                  restrictPublicBuckets: true
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.awsProvider, toFieldPath: "spec.providerConfigRef.name", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.awsRegion, toFieldPath: "spec.forProvider.region", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.bucketName, toFieldPath: "spec.forProvider.bucket", policy: { fromFieldPath: Required } }
+          - name: artifact-encryption
+            base:
+              apiVersion: s3.aws.m.upbound.io/v1beta1
+              kind: BucketServerSideEncryptionConfiguration
+              spec:
+                providerConfigRef: { name: placeholder, kind: ProviderConfig }
+                managementPolicies: [Observe, Create, Update, LateInitialize]
+                forProvider:
+                  rule:
+                    - applyServerSideEncryptionByDefault: { sseAlgorithm: AES256 }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.awsProvider, toFieldPath: "spec.providerConfigRef.name", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.awsRegion, toFieldPath: "spec.forProvider.region", policy: { fromFieldPath: Required } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.cloud.bucketName, toFieldPath: "spec.forProvider.bucket", policy: { fromFieldPath: Required } }

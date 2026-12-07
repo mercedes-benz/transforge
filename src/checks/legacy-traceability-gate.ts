@@ -1,0 +1,132 @@
+// Implements legacy traceability gate.
+// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-License-Identifier: EPL-2.0
+import { readFile, realpath, stat } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import { changedPaths, git } from "../engine/fsutil.ts";
+import type { LegacyTraceabilityContract } from "../engine/legacy-traceability.ts";
+import { scanLegacySql } from "./legacy-embedded-sql.ts";
+import { verifiedRuntimeReceipt, type CandidateBinding } from "./legacy-evidence.ts";
+import { legacyJavaWriteSites } from "./legacy-write-sites.ts";
+
+const sha = z.string().regex(/^[a-f0-9]{40}$/);
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const cite = z.strictObject({ path: z.string().min(1).max(500), line: z.number().int().positive() });
+const compared = z.strictObject({ legacy: hash, target: hash });
+const observation = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("error"), id: z.string(), trigger: cite, counterpart: cite,
+    negativeCase: z.string().min(1), legacyCode: z.string(), targetCode: z.string() }),
+  z.strictObject({ kind: z.literal("table"), id: z.string(), entity: cite, migration: cite,
+    queryCase: z.string().min(1), table: z.string(), query: compared }),
+  z.strictObject({ kind: z.literal("write-site"), id: z.string(), counterpart: cite, chain: z.array(cite).min(2),
+    changeCase: z.string().min(1), before: compared, after: compared }),
+]);
+const rule = z.strictObject({ unit: z.string().min(1), field: z.string().min(1), predicate: z.string().min(1),
+  arguments: z.array(z.string()), source: cite });
+const report = z.strictObject({
+  runId: z.string(), candidateSha: sha, contractSha256: hash, receipt: z.unknown(), observations: z.array(observation),
+  validation: z.strictObject({ target: z.array(rule), unresolved: z.array(cite) }).optional(),
+});
+
+/** Describes traceability Input. */
+export interface TraceabilityInput {
+  runId: string;
+  candidateSha: string;
+  candidate?: CandidateBinding;
+  canMutate?: (action: string) => boolean;
+  sourceDir: string;
+  targetDir: string;
+  contract: LegacyTraceabilityContract;
+}
+
+/** Describes traceability Verifier. */
+export type TraceabilityVerifier = (input: TraceabilityInput) => Promise<z.input<typeof report>>;
+
+const equals = ({ legacy, target }: z.infer<typeof compared>) => legacy === target;
+const key = ({ unit, field, predicate, arguments: args }: z.infer<typeof rule>) => JSON.stringify([unit, field, predicate, args]);
+type Citation = z.infer<typeof cite>;
+
+async function citedLine(root: string, source: Citation) {
+  const file = path.resolve(root, source.path);
+  if (path.isAbsolute(source.path) || source.path.split("/").some(part => !part || part === "." || part === "..") ||
+      !file.startsWith(root + path.sep) || await realpath(file).catch(() => undefined) !== file) return;
+  const info = await stat(file);
+  if (!info.isFile() || info.size > 8_388_608) return;
+  const bytes = await readFile(file);
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { text = new TextDecoder("shift_jis").decode(bytes); }
+  return text.split("\n")[source.line - 1]?.trim() || undefined;
+}
+
+/** Verify Legacy Traceability. */
+export async function verifyLegacyTraceability(input: TraceabilityInput, verifier?: TraceabilityVerifier) {
+  const writesApproved = input.contract.obligations.every(item => item.kind !== "write-site" || input.canMutate?.(item.id));
+  const raw = writesApproved && input.candidate && verifier && await verifier(input).catch(() => undefined);
+  const parsed = report.safeParse(raw);
+  const evidence = input.candidate && parsed.success && input.candidate.runId === input.runId &&
+    input.candidate.candidateSha === input.candidateSha &&
+    verifiedRuntimeReceipt(input.candidate, "traceability", parsed.data.receipt);
+  const valid = evidence && parsed.success && parsed.data.runId === input.runId && parsed.data.candidateSha === input.candidateSha &&
+    parsed.data.contractSha256 === input.contract.sha256 && git(input.targetDir, ["rev-parse", "HEAD"]) === input.candidateSha &&
+    changedPaths(input.targetDir).length === 0 && git(input.sourceDir, ["rev-parse", "HEAD"]) === input.contract.sourceCommit &&
+    changedPaths(input.sourceDir).length === 0;
+  const data = valid ? parsed.data : undefined;
+  const rows = new Map<string, z.infer<typeof observation>>();
+  const duplicate = new Set<string>();
+  for (const row of data?.observations ?? []) {
+    if (rows.has(row.id)) duplicate.add(row.id);
+    rows.set(row.id, row);
+  }
+  const targetWrites = await legacyJavaWriteSites(input.targetDir, [...rows.values()]
+    .flatMap(row => row.kind === "write-site" && /^backend\/src\/main\/java\/.+\.java$/.test(row.counterpart.path) ?
+      [row.counterpart.path] : [])).catch(() => ({ sites: [], skipped: [] }));
+  const targetSql = await scanLegacySql(input.targetDir, [...rows.values()].flatMap(row =>
+    row.kind === "write-site" && /^backend\/src\/main\/(?:java\/.*\.java|resources\/.*\.sql)$/.test(row.counterpart.path) ?
+      [row.counterpart.path] : []));
+  const unmapped = [];
+  for (const item of input.contract.obligations) {
+    const row = rows.get(item.id);
+    const missing = !row || duplicate.has(item.id) || row.kind !== item.kind;
+    let matched = false;
+    if (!missing && row.kind === "error" && item.kind === "error") {
+      const sourceLine = await citedLine(input.sourceDir, row.trigger);
+      const targetLine = await citedLine(input.targetDir, row.counterpart);
+      matched = item.source.some(cite => cite.path === row.trigger.path && cite.line === row.trigger.line) &&
+        /\.java$/.test(row.trigger.path) && sourceLine?.includes(`"${item.name}"`) === true &&
+        row.counterpart.path.startsWith("backend/src/main/java/") && targetLine?.includes(`"${item.name}"`) === true &&
+        row.legacyCode === item.name && row.targetCode === item.name;
+    } else if (!missing && row.kind === "table" && item.kind === "table") {
+      const entity = (await citedLine(input.targetDir, row.entity))?.match(/^@(?:jakarta\.persistence\.|javax\.persistence\.)?Table\s*\(\s*name\s*=\s*"([\w.]+)"/)?.[1];
+      const migration = (await citedLine(input.targetDir, row.migration))?.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?("?)([\w.]+)\1\s*\(/i)?.[2];
+      matched = row.entity.path.startsWith("backend/src/main/java/") && row.migration.path.startsWith("backend/src/main/resources/db/migration/") &&
+        item.name === row.table && item.name === entity?.toUpperCase() && item.name === migration?.toUpperCase() && equals(row.query);
+    } else if (!missing && row.kind === "write-site" && item.kind === "write-site" && input.canMutate?.(item.id)) {
+      matched = row.chain.some(cite => cite.path === item.source.path && cite.line === item.source.line) &&
+        (await Promise.all(row.chain.map(cite => citedLine(input.sourceDir, cite)))).every(Boolean) &&
+        [...targetWrites.sites, ...targetSql.sites].some(site => site.path === row.counterpart.path && site.line === row.counterpart.line) &&
+        ![...targetWrites.skipped, ...targetSql.skipped].some(file => file.path === row.counterpart.path) &&
+        equals(row.before) && equals(row.after) && row.before.legacy !== row.after.legacy;
+    }
+    if (!matched) unmapped.push({ id: item.id, kind: item.kind, reason: missing ?
+      "Independent observation is missing, duplicated or mismatched." : "Counterpart or differential observation did not match." });
+  }
+  const rules = data?.validation;
+  const legacy = new Set(input.contract.validation.rules.map(key));
+  const invented = (rules?.target ?? []).filter(row => !legacy.has(key(row))).map(({ unit, field, predicate, source }) =>
+    ({ unit, field, predicate, source }));
+  const unresolved = [...input.contract.validation.unresolved, ...rules?.unresolved ?? []];
+  const cited = rules ? (await Promise.all([
+    ...input.contract.validation.rules.map(row => citedLine(input.sourceDir, row.source)),
+    ...rules.target.map(row => citedLine(input.targetDir, row.source)),
+  ])).every(Boolean) : false;
+  return {
+    traceability: Boolean(data) && input.contract.coverage.unscanned.length === 0 && !unmapped.length &&
+      rows.size === input.contract.obligations.length && !duplicate.size,
+    validation: Boolean(rules && cited) && !unresolved.length && !invented.length,
+    coverage: { discovered: input.contract.obligations.length, mapped: input.contract.obligations.length - unmapped.length,
+      unmapped, unscanned: input.contract.coverage.unscanned },
+    invented, unresolved, evidence: valid ? evidence : undefined,
+  };
+}

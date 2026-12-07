@@ -1,0 +1,32 @@
+# Salvage: {{id}} ({{kind}})
+{{instructions}}
+
+Read ONLY these source files (copied under ./source/ with their repository paths):
+{{#each declared}}
+- {{this}}
+{{/each}}
+
+Write {{output}} as JSON with this shape:
+{{shape}}
+A citation is {"path","line"} or {"path","offset","length"} naming one of the files above exactly as listed, or {"unknown":true,"reason"} when the source does not establish the value.
+{{fidelity}}
+{{#if definitionPattern}}
+Every numeric rule must name the source constant in "symbol" and cite the line where that constant is DEFINED (a line matching the regex {{definitionPattern}} with <name> replaced by the symbol), never a line that merely uses it.
+{{/if}}
+{{#if peers}}
+Verified outputs of earlier categories are readable at: {{peers}}. Reference their ids exactly; do not invent ids.
+{{/if}}
+{{#if minLinkedRooms}}
+At least {{minLinkedRooms}} rooms must be linked: decode the per-room neighbour links (left, right, up, down) from the level map table and emit one link per neighbour with the direction as label.
+{{/if}}
+{{#if images}}
+Write each decoded PNG under salvaged/{{id}}/ and record its real width, height and sha256.
+Do not produce pixels by hand: write a small deterministic decoder script, run it, and keep the script under salvaged/{{id}}/decoder/ for traceability. Cite each frame by the byte range of its image data in the declared binary (offset, length).
+{{/if}}
+{{#if errors}}
+
+Your previous output failed the independent check. Fix exactly these problems:
+{{#each errors}}
+- {{this}}
+{{/each}}
+{{/if}}

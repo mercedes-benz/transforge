@@ -1,0 +1,8 @@
+# Configures crossplane values.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+extraVolumesCrossplane:
+  - name: corp-ca
+    configMap: { name: corp-ca }
+extraVolumeMountsCrossplane:
+  - { name: corp-ca, mountPath: /etc/ssl/certs/ca-certificates.crt, subPath: ca-bundle.crt, readOnly: true }

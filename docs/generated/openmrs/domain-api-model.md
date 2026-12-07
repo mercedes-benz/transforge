@@ -1,0 +1,218 @@
+<!-- Documents domain api model. -->
+<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-License-Identifier: EPL-2.0 -->
+# OpenMRS 2.4 / Reference Application 2.12 to Spring Boot and React — domain api model
+
+Run: openmrs-1796420867638
+
+112 nodes; 376 edges.
+
+- allergy (legacy-table): allergy
+- allergy_reaction (legacy-table): allergy_reaction
+- care_setting (legacy-table): care_setting
+- clob_datatype_storage (legacy-table): clob_datatype_storage
+- cohort (legacy-table): cohort
+- cohort_member (legacy-table): cohort_member
+- concept (legacy-table): concept
+- concept_answer (legacy-table): concept_answer
+- concept_attribute (legacy-table): concept_attribute
+- concept_attribute_type (legacy-table): concept_attribute_type
+- concept_class (legacy-table): concept_class
+- concept_complex (legacy-table): concept_complex
+- concept_datatype (legacy-table): concept_datatype
+- concept_description (legacy-table): concept_description
+- concept_map_type (legacy-table): concept_map_type
+- concept_name (legacy-table): concept_name
+- concept_name_tag (legacy-table): concept_name_tag
+- concept_name_tag_map (legacy-table): concept_name_tag_map
+- concept_numeric (legacy-table): concept_numeric
+- concept_proposal (legacy-table): concept_proposal
+- concept_proposal_tag_map (legacy-table): concept_proposal_tag_map
+- concept_reference_map (legacy-table): concept_reference_map
+- concept_reference_source (legacy-table): concept_reference_source
+- concept_reference_term (legacy-table): concept_reference_term
+- concept_reference_term_map (legacy-table): concept_reference_term_map
+- concept_set (legacy-table): concept_set
+- concept_state_conversion (legacy-table): concept_state_conversion
+- concept_stop_word (legacy-table): concept_stop_word
+- conditions (legacy-table): conditions
+- drug (legacy-table): drug
+- drug_ingredient (legacy-table): drug_ingredient
+- drug_order (legacy-table): drug_order
+- drug_reference_map (legacy-table): drug_reference_map
+- encounter (legacy-table): encounter
+- encounter_diagnosis (legacy-table): encounter_diagnosis
+- encounter_provider (legacy-table): encounter_provider
+- encounter_role (legacy-table): encounter_role
+- encounter_type (legacy-table): encounter_type
+- field (legacy-table): field
+- field_answer (legacy-table): field_answer
+- field_type (legacy-table): field_type
+- form (legacy-table): form
+- form_field (legacy-table): form_field
+- form_resource (legacy-table): form_resource
+- global_property (legacy-table): global_property
+- hl7_in_archive (legacy-table): hl7_in_archive
+- hl7_in_error (legacy-table): hl7_in_error
+- hl7_in_queue (legacy-table): hl7_in_queue
+- hl7_source (legacy-table): hl7_source
+- location (legacy-table): location
+- location_attribute (legacy-table): location_attribute
+- location_attribute_type (legacy-table): location_attribute_type
+- location_tag (legacy-table): location_tag
+- location_tag_map (legacy-table): location_tag_map
+- note (legacy-table): note
+- notification_alert (legacy-table): notification_alert
+- notification_alert_recipient (legacy-table): notification_alert_recipient
+- notification_template (legacy-table): notification_template
+- obs (legacy-table): obs
+- order_frequency (legacy-table): order_frequency
+- order_group (legacy-table): order_group
+- order_set (legacy-table): order_set
+- order_set_member (legacy-table): order_set_member
+- order_type (legacy-table): order_type
+- order_type_class_map (legacy-table): order_type_class_map
+- orders (legacy-table): orders
+- patient (legacy-table): patient
+- patient_identifier (legacy-table): patient_identifier
+- patient_identifier_type (legacy-table): patient_identifier_type
+- patient_program (legacy-table): patient_program
+- patient_program_attribute (legacy-table): patient_program_attribute
+- patient_state (legacy-table): patient_state
+- person (legacy-table): person
+- person_address (legacy-table): person_address
+- person_attribute (legacy-table): person_attribute
+- person_attribute_type (legacy-table): person_attribute_type
+- person_merge_log (legacy-table): person_merge_log
+- person_name (legacy-table): person_name
+- privilege (legacy-table): privilege
+- program (legacy-table): program
+- program_attribute_type (legacy-table): program_attribute_type
+- program_workflow (legacy-table): program_workflow
+- program_workflow_state (legacy-table): program_workflow_state
+- provider (legacy-table): provider
+- provider_attribute (legacy-table): provider_attribute
+- provider_attribute_type (legacy-table): provider_attribute_type
+- relationship (legacy-table): relationship
+- relationship_type (legacy-table): relationship_type
+- report_object (legacy-table): report_object
+- report_schema_xml (legacy-table): report_schema_xml
+- role (legacy-table): role
+- role_privilege (legacy-table): role_privilege
+- role_role (legacy-table): role_role
+- scheduler_task_config (legacy-table): scheduler_task_config
+- scheduler_task_config_property (legacy-table): scheduler_task_config_property
+- serialized_object (legacy-table): serialized_object
+- test_order (legacy-table): test_order
+- user_property (legacy-table): user_property
+- user_role (legacy-table): user_role
+- users (legacy-table): users
+- visit (legacy-table): visit
+- visit_attribute (legacy-table): visit_attribute
+- visit_attribute_type (legacy-table): visit_attribute_type
+- visit_type (legacy-table): visit_type
+- legacy-api/fhir-capability-statement (legacy-api): GET /openmrs/ws/fhir2/R4/metadata
+- target-api/fhir-capability-statement (target-api): GET /ws/fhir2/R4/metadata
+- legacy-api/authenticated-patient-search (legacy-api): GET /openmrs/ws/rest/v1/patient?q=TF4ParityNoMatch
+- target-api/authenticated-patient-search (target-api): GET /ws/rest/v1/patient?q=TF4ParityNoMatch
+- legacy-api/anonymous-fhir-patient-denied (legacy-api): GET /openmrs/ws/fhir2/R4/Patient
+- target-api/anonymous-fhir-patient-denied (target-api): GET /ws/fhir2/R4/Patient
+- legacy-api/viewer-cannot-register (legacy-api): POST /openmrs/ws/rest/v1/patient
+- target-api/viewer-cannot-register (target-api): POST /ws/rest/v1/patient
+
+- person_address → person (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- notification_alert → users (foreign key); users (foreign key)
+- notification_alert_recipient → users (foreign key); notification_alert (foreign key)
+- allergy → users (foreign key); concept (foreign key); users (foreign key); patient (foreign key); concept (foreign key); users (foreign key)
+- allergy_reaction → allergy (foreign key); concept (foreign key)
+- concept_answer → concept (foreign key); drug (foreign key); users (foreign key); concept (foreign key)
+- obs → concept (foreign key); drug (foreign key); encounter (foreign key); concept (foreign key); users (foreign key); obs (foreign key); location (foreign key); concept_name (foreign key); orders (foreign key); person (foreign key); obs (foreign key); users (foreign key)
+- field_answer → field (foreign key); concept (foreign key); users (foreign key)
+- person_attribute → users (foreign key); users (foreign key); users (foreign key); person_attribute_type (foreign key); person (foreign key)
+- person_attribute_type → users (foreign key); users (foreign key); privilege (foreign key); users (foreign key)
+- care_setting → users (foreign key); users (foreign key); users (foreign key)
+- order_set → concept (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- cohort → users (foreign key); users (foreign key); users (foreign key)
+- cohort_member → users (foreign key); patient (foreign key); cohort (foreign key)
+- concept_attribute → concept_attribute_type (foreign key); users (foreign key); concept (foreign key); users (foreign key); users (foreign key)
+- concept_attribute_type → users (foreign key); users (foreign key); users (foreign key)
+- concept_complex → concept (foreign key)
+- concept_class → users (foreign key); users (foreign key); users (foreign key)
+- concept → concept_class (foreign key); users (foreign key); concept_datatype (foreign key); users (foreign key); users (foreign key)
+- concept_datatype → users (foreign key); users (foreign key)
+- field → concept (foreign key); field_type (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- concept_proposal → concept (foreign key); encounter (foreign key); concept (foreign key); obs (foreign key); users (foreign key); users (foreign key)
+- drug_reference_map → concept_map_type (foreign key); concept_reference_term (foreign key); drug (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- concept_name → users (foreign key); concept (foreign key); users (foreign key); users (foreign key)
+- concept_name_tag → users (foreign key)
+- concept_reference_source → users (foreign key); users (foreign key); users (foreign key)
+- concept_state_conversion → concept (foreign key); program_workflow (foreign key); program_workflow_state (foreign key)
+- conditions → users (foreign key); concept (foreign key); concept_name (foreign key); users (foreign key); patient (foreign key); conditions (foreign key); users (foreign key)
+- patient_identifier → patient_identifier_type (foreign key); patient (foreign key); users (foreign key); users (foreign key); users (foreign key); location (foreign key)
+- concept_description → concept (foreign key); users (foreign key); users (foreign key)
+- orders → concept (foreign key); provider (foreign key); users (foreign key); patient (foreign key); care_setting (foreign key); encounter (foreign key); order_group (foreign key); orders (foreign key); order_type (foreign key); users (foreign key)
+- drug → concept (foreign key); users (foreign key); users (foreign key); concept (foreign key); users (foreign key); concept (foreign key); concept (foreign key)
+- drug_ingredient → drug (foreign key); concept (foreign key); concept (foreign key)
+- drug_order → concept (foreign key); concept (foreign key); order_frequency (foreign key); concept (foreign key); concept (foreign key); orders (foreign key); drug (foreign key)
+- encounter → users (foreign key); form (foreign key); users (foreign key); location (foreign key); patient (foreign key); encounter_type (foreign key); visit (foreign key); users (foreign key)
+- encounter_diagnosis → users (foreign key); concept (foreign key); concept_name (foreign key); conditions (foreign key); users (foreign key); encounter (foreign key); patient (foreign key); users (foreign key)
+- encounter_provider → encounter (foreign key); users (foreign key); users (foreign key); users (foreign key); encounter_role (foreign key); provider (foreign key)
+- note → encounter (foreign key); note (foreign key); obs (foreign key); patient (foreign key); users (foreign key); users (foreign key)
+- encounter_role → users (foreign key); users (foreign key); users (foreign key)
+- encounter_type → users (foreign key); privilege (foreign key); privilege (foreign key); users (foreign key); users (foreign key)
+- form_field → field (foreign key); form (foreign key); form_field (foreign key); users (foreign key); users (foreign key)
+- order_type_class_map → concept_class (foreign key); order_type (foreign key)
+- form → encounter_type (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- form_resource → users (foreign key); form (foreign key)
+- global_property → users (foreign key)
+- concept_set → concept (foreign key); users (foreign key)
+- hl7_in_queue → hl7_source (foreign key)
+- role_role → role (foreign key); role (foreign key)
+- location_attribute → location_attribute_type (foreign key); users (foreign key); users (foreign key); location (foreign key); users (foreign key)
+- location_attribute_type → users (foreign key); users (foreign key); users (foreign key)
+- location → users (foreign key); location (foreign key); users (foreign key); users (foreign key)
+- location_tag → users (foreign key); users (foreign key); users (foreign key)
+- location_tag_map → location (foreign key); location_tag (foreign key)
+- concept_reference_map → users (foreign key); concept (foreign key); concept_map_type (foreign key); concept_reference_term (foreign key); users (foreign key)
+- concept_reference_term_map → concept_map_type (foreign key); concept_reference_term (foreign key); concept_reference_term (foreign key); users (foreign key); users (foreign key)
+- concept_name_tag_map → concept_name (foreign key); concept_name_tag (foreign key)
+- concept_proposal_tag_map → concept_proposal (foreign key); concept_name_tag (foreign key)
+- concept_reference_term → concept_reference_source (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- concept_map_type → users (foreign key); users (foreign key); users (foreign key)
+- person_name → person (foreign key); users (foreign key); users (foreign key)
+- concept_numeric → concept (foreign key)
+- order_frequency → users (foreign key); concept (foreign key); users (foreign key); users (foreign key)
+- order_group → users (foreign key); users (foreign key); encounter (foreign key); patient (foreign key); order_set (foreign key); users (foreign key)
+- order_set_member → users (foreign key); concept (foreign key); users (foreign key); order_set (foreign key); order_type (foreign key); users (foreign key)
+- order_type → users (foreign key); order_type (foreign key); users (foreign key); users (foreign key)
+- patient_identifier_type → users (foreign key); users (foreign key); users (foreign key)
+- patient_program → patient (foreign key); users (foreign key); location (foreign key); concept (foreign key); program (foreign key); users (foreign key); users (foreign key)
+- patient_program_attribute → program_attribute_type (foreign key); users (foreign key); users (foreign key); patient_program (foreign key); users (foreign key)
+- patient_state → patient_program (foreign key); users (foreign key); users (foreign key); users (foreign key); program_workflow_state (foreign key)
+- relationship → person (foreign key); person (foreign key); users (foreign key); users (foreign key); users (foreign key); relationship_type (foreign key)
+- person → concept (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- patient → person (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- users → person (foreign key); users (foreign key); users (foreign key); users (foreign key)
+- person_merge_log → users (foreign key); users (foreign key); person (foreign key); users (foreign key); person (foreign key)
+- role_privilege → privilege (foreign key); role (foreign key)
+- program_attribute_type → users (foreign key); users (foreign key); users (foreign key)
+- program → concept (foreign key); users (foreign key); concept (foreign key); users (foreign key)
+- program_workflow → program (foreign key); users (foreign key); concept (foreign key); users (foreign key)
+- provider_attribute → provider_attribute_type (foreign key); users (foreign key); users (foreign key); provider (foreign key); users (foreign key)
+- provider_attribute_type → users (foreign key); users (foreign key); users (foreign key)
+- provider → users (foreign key); users (foreign key); person (foreign key); users (foreign key); concept (foreign key); concept (foreign key)
+- relationship_type → users (foreign key); users (foreign key); users (foreign key)
+- report_object → users (foreign key); users (foreign key); users (foreign key)
+- user_role → role (foreign key); users (foreign key)
+- scheduler_task_config → users (foreign key); users (foreign key)
+- serialized_object → users (foreign key); users (foreign key); users (foreign key)
+- program_workflow_state → users (foreign key); concept (foreign key); users (foreign key); program_workflow (foreign key)
+- scheduler_task_config_property → scheduler_task_config (foreign key)
+- test_order → order_frequency (foreign key); orders (foreign key); concept (foreign key)
+- user_property → users (foreign key)
+- field_type → users (foreign key)
+- hl7_source → users (foreign key)
+- visit_attribute → visit_attribute_type (foreign key); users (foreign key); users (foreign key); visit (foreign key); users (foreign key)
+- visit_attribute_type → users (foreign key); users (foreign key); users (foreign key)
+- visit → users (foreign key); users (foreign key); concept (foreign key); location (foreign key); patient (foreign key); visit_type (foreign key); users (foreign key)
+- visit_type → users (foreign key); users (foreign key); users (foreign key)

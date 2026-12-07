@@ -1,0 +1,45 @@
+/* Implements styles. */
+/* SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited */
+/* SPDX-License-Identifier: EPL-2.0 */
+:root {
+  font: 16px/1.5 system-ui, sans-serif;
+  background: #edf3f5;
+  color: #162d3a;
+  --accent: #0b6666;
+  --border: #b2c3cc;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 74rem; margin: auto; padding: 1.5rem clamp(1rem, 4vw, 3rem) 3rem; }
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+.brand { color: var(--accent); font-weight: 750; letter-spacing: 0.06em; margin: 0; }
+h1 { margin: 0; font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.15; }
+h2 { margin: 0 0 1rem; font-size: 1.25rem; }
+p { margin: 0.75rem 0; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.stack { display: grid; gap: 1rem; }
+.panel { min-width: 0; padding: 1.25rem; background: #fff; border: 1px solid var(--border); border-radius: 0.6rem; }
+.fields { display: grid; gap: 0.75rem; min-width: 0; border: 0; padding: 0; margin: 0 0 1rem; }
+label { display: block; font-weight: 600; }
+label > :is(input, select) { margin-top: 0.25rem; }
+input, select, button { font: inherit; border-radius: 0.3rem; min-height: 2.65rem; }
+input, select { border: 1px solid #738992; padding: 0.45rem 0.6rem; color: inherit; background: #fff; width: 100%; }
+button { background: var(--accent); color: white; border: 1px solid var(--accent); padding: 0.45rem 0.85rem; cursor: pointer; }
+button:disabled { opacity: 0.65; cursor: not-allowed; }
+button:not(:disabled):hover { filter: brightness(0.9); }
+:focus-visible { outline: 3px solid #115ab1; outline-offset: 2px; }
+.secondary, .result { color: var(--accent); background: #fff; }
+.panel > .secondary { margin-inline-start: 0.5rem; }
+.search-row, .actions { display: flex; gap: 0.5rem; }
+.search-row { margin-top: 0.25rem; }
+.search-row input { min-width: 0; }
+.results { padding: 0; list-style: none; display: grid; gap: 0.5rem; }
+.result { width: 100%; text-align: start; overflow-wrap: anywhere; }
+.result[aria-pressed="true"], .selected, .success { background: #e5f4ee; color: #18533c; }
+.selected, .success, .error { border-radius: 0.3rem; padding: 0.65rem; overflow-wrap: anywhere; }
+.error { background: #fae9e6; color: #8d211c; }
+
+@media (max-width: 46rem) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+}

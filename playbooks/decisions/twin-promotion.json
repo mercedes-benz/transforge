@@ -1,0 +1,27 @@
+{
+  "contentType": "application/vnd.gorules.decision",
+  "nodes": [
+    { "id": "input", "name": "Twin parity verdicts", "type": "inputNode", "position": { "x": 0, "y": 0 } },
+    { "id": "transition", "name": "Promotion gate", "type": "decisionTableNode", "position": { "x": 250, "y": 0 },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          { "id": "fhir", "name": "FHIR", "field": "fhir" },
+          { "id": "roles", "name": "Roles", "field": "roles" },
+          { "id": "database", "name": "Database", "field": "database" },
+          { "id": "browser", "name": "Browser", "field": "browser" }
+        ],
+        "outputs": [{ "id": "allow", "name": "Allow promotion", "field": "allow" }],
+        "rules": [
+          { "_id": "allow", "fhir": "true", "roles": "true", "database": "true", "browser": "true", "allow": "true" },
+          { "_id": "deny", "fhir": "", "roles": "", "database": "", "browser": "", "allow": "false" }
+        ]
+      }
+    },
+    { "id": "output", "name": "Promotion decision", "type": "outputNode", "position": { "x": 500, "y": 0 } }
+  ],
+  "edges": [
+    { "id": "input-transition", "type": "edge", "sourceId": "input", "targetId": "transition" },
+    { "id": "transition-output", "type": "edge", "sourceId": "transition", "targetId": "output" }
+  ]
+}

@@ -1,0 +1,70 @@
+# Configures smoke.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: agent-smoke-task, namespace: transforge4}
+data:
+  task.json: '{"kind":"aks-fake-smoke"}'
+---
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: tf4-aks-agent-smoke
+spec:
+  compositeTypeRef: {apiVersion: tf4.transforge.io/v1alpha1, kind: AgentRun}
+  mode: Pipeline
+  pipeline:
+    - step: render-job
+      functionRef: {name: function-patch-and-transform}
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: job
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: {name: in-cluster, kind: ProviderConfig}
+                forProvider:
+                  manifest:
+                    apiVersion: batch/v1
+                    kind: Job
+                    metadata: {namespace: transforge4}
+                    spec:
+                      backoffLimit: 0
+                      activeDeadlineSeconds: 120
+                      ttlSecondsAfterFinished: 600
+                      template:
+                        spec:
+                          restartPolicy: Never
+                          automountServiceAccountToken: false
+                          imagePullSecrets: [{name: tf4-image-pull}]
+                          securityContext:
+                            runAsNonRoot: true
+                            runAsUser: 10001
+                            runAsGroup: 10001
+                            fsGroup: 10001
+                            seccompProfile: {type: RuntimeDefault}
+                          containers:
+                            - name: agent
+                              image: TF4_FAKE_IMAGE
+                              securityContext:
+                                allowPrivilegeEscalation: false
+                                readOnlyRootFilesystem: true
+                                capabilities: {drop: [ALL]}
+                              resources:
+                                requests: {cpu: 50m, memory: 64Mi}
+                                limits: {cpu: 250m, memory: 128Mi}
+                              volumeMounts:
+                                - {name: input, mountPath: /work/input, readOnly: true}
+                                - {name: output, mountPath: /work/output}
+                          volumes:
+                            - {name: input, configMap: {name: agent-smoke-task}}
+                            - {name: output, emptyDir: {sizeLimit: 16Mi}}
+            patches:
+              - type: FromCompositeFieldPath
+                fromFieldPath: metadata.name
+                toFieldPath: spec.forProvider.manifest.metadata.name
+                transforms: [{type: string, string: {type: Format, fmt: "%s-job"}}]

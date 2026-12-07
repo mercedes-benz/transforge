@@ -1,0 +1,171 @@
+// Serves the Console UI and authenticated workflow APIs.
+// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-License-Identifier: EPL-2.0
+import { createServer } from "node:http";
+import path from "node:path";
+import { z } from "zod";
+import { twinDrivers } from "../../projects/twin-drivers.ts";
+import { runAssetReceipt } from "../agents/asset-receipt.ts";
+import { runQueueDepth } from "../esb/run-queue.ts";
+import { artifacts, containedFile, reportList, runDirectory, runId, runStatus } from "./artifacts.ts";
+import { canAct, consoleAuth } from "./auth.ts";
+import { currentLegacySession, legacyStatus } from "./legacy-session.ts";
+import { sourceOnlyWaiting } from "../engine/source-only.ts";
+import { localNfrDelegation } from "./nfr-contract.ts";
+import { loadConsoleVerifier } from "./verifier-config.ts";
+import { consolePlaybooks } from "./metadata.ts";
+import { jobMetrics } from "./metrics.ts";
+import { projectRoutes } from "./project-routes.ts";
+import { runActionRoute } from "./run-action-route.ts";
+import { runReviewRoutes } from "./run-review-routes.ts";
+import { body, send, sendFile } from "./server-http.ts";
+import { runConsole } from "./server-main.ts";
+import { catalog, runRuntime, timeline, workflows } from "./runtime.ts";
+import { site } from "./site.ts";
+import { approveVersionedRun, runSummary, serializeSummary } from "./summary.ts";
+import { vncAllowedOrigins, vncDisplay, vncOriginAllowed, vncUpgrade } from "./vnc.ts";
+export { actor } from "./auth.ts";
+const approval = z.strictObject({ reason: z.string().trim().min(1).max(500), stateVersion: z.string().max(64).optional() });
+const portSchema = z.coerce.number().int().min(1024).max(65535);
+/** Start Console. */
+export async function startConsole(env = process.env, listenPort?: number) {
+  const repo = process.cwd();
+  const runs = path.resolve(env.TF4_RUNS_DIR ?? "runs");
+  const profiles = await catalog(repo, env.TF4_CONSOLE_CATALOG);
+  const playbooks = await consolePlaybooks(repo);
+  const models = { primary: (env.CODEX_MODEL || "gpt-6.2-sol").slice(0, 100),
+    secondary: (env.CODEX_SECONDARY_MODEL || "gpt-6-luna").slice(0, 100) };
+  const auth = consoleAuth(env);
+  const signInLabel = env.TF4_CONSOLE_OIDC_PROVIDER_LABEL?.trim() || "Sign in with SSO";
+  const host = z.string().trim().min(1).parse(env.TF4_CONSOLE_HOST ?? "127.0.0.1");
+  if (auth.mode === "local" && !["127.0.0.1", "::1", "localhost"].includes(host))
+    throw new Error("Console development bypass requires a loopback host.");
+  const extraVncOrigins = vncAllowedOrigins(env.TF4_CONSOLE_ALLOWED_ORIGINS);
+  const delegation = localNfrDelegation(auth.mode, env.TF4_CONSOLE_NFR_DELEGATION);
+  const port = listenPort ?? portSchema.parse(env.TF4_CONSOLE_PORT ?? "18306");
+  const verifier = await loadConsoleVerifier(runs);
+  const runtime = runRuntime(repo, runs, twinDrivers, verifier);
+  const projects = { repo, runs, env, profiles, verifier, start: runtime.start };
+  const metrics = jobMetrics();
+  let cached: { time: number; reports: ReturnType<typeof reportList> } | undefined;
+  const server = createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'");
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (await auth.route(req, res, url)) return;
+      const user = await auth.authenticate(req);
+      if (url.pathname === "/api/session" && req.method === "GET")
+        return send(res, 200, { mode: auth.mode, ...(auth.mode === "oidc" && !user && { signInLabel }),
+          user, canApprove: !!user && canAct(user, "approve"),
+          canOperate: !!user && canAct(user, "operate"), canLaunch: !!user && canAct(user, "launch") });
+      const asset = site.get(url.pathname);
+      if (asset && req.method === "GET" && (user || auth.mode === "oidc"))
+        return await sendFile(res, path.join(repo, "console", asset[0]), asset[1]);
+      if (!user) return send(res, 401, { error: "Sign in to access console data." });
+      if (req.method === "GET" && /^\/novnc\/(core|vendor)\/[a-zA-Z0-9/_-]+(?:\.[a-zA-Z0-9_-]+)*\.js$/.test(url.pathname)) {
+        const file = await containedFile(path.join(repo, "node_modules", "@novnc", "novnc"), url.pathname.slice("/novnc/".length));
+        if (!file) return send(res, 404, { error: "Not found." });
+        return await sendFile(res, file, "text/javascript; charset=utf-8");
+      }
+      const project = await projectRoutes(req, url, user, projects);
+      if (project) return send(res, ...project);
+      if (url.pathname === "/api/runs" && req.method === "GET") {
+        if (!cached || Date.now() - cached.time > 10_000) cached = { time: Date.now(), reports: reportList(runs) };
+        const [reports, active] = await Promise.all([cached.reports, workflows(repo)]);
+        const listed = new Map(active.map(item => [item.id, { ...item, durable: true }]));
+        for (const report of reports) {
+          const persisted = listed.get(report.id);
+          listed.set(report.id, { ...report,
+            project: persisted?.project ?? profiles.find(profile => profile.history.includes(report.id))?.projectName,
+            state: persisted && !["PENDING", "SUCCESS"].includes(persisted.state) ? persisted.state : report.state,
+            durable: Boolean(persisted), at: persisted?.at ?? report.at });
+        }
+        return send(res, 200, [...listed.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 150));
+      }
+      const [, , pathId, action, extra] = url.pathname.slice(1).split("/");
+      const parsedId = runId.safeParse(pathId);
+      if (!url.pathname.startsWith("/api/runs/") || extra !== undefined || !parsedId.success)
+        return send(res, 404, { error: "Not found." });
+      const id = parsedId.data;
+      const command = await runActionRoute(req, action, user, { repo, runs, id, runtime });
+      if (command) return send(res, ...command);
+      if (action === "approve" && req.method === "POST" && !canAct(user, "approve"))
+        return send(res, 403, { error: "Only approvers and administrators can approve assets." });
+      const root = await runDirectory(runs, id);
+      const review = root && await runReviewRoutes(req, action, user, { repo, root, id, delegation });
+      if (review) return send(res, ...review);
+      const requested = action === "approve" && req.method === "POST" ? approval.safeParse(await body(req)) : undefined;
+      if (requested && !requested.success) return send(res, 400, { error: "An approval reason is required." });
+      const state = await timeline(repo, id);
+      if (!root && !state) return send(res, 404, { error: "Run not found." });
+      if (requested?.success) {
+        const status = root ? await runStatus(root) : undefined;
+        const result = await approveVersionedRun(id, requested.data.stateVersion, state, status, version =>
+          runtime.approve(id, "assets", { by: user.subject, reason: requested.data.reason, at: new Date().toISOString() }, version));
+        return send(res, result.status, result.body);
+      }
+      const data = await artifacts(root ?? path.join(runs, ".missing"));
+      if (action === "file" && req.method === "GET") {
+        const file = url.searchParams.get("name") ?? "";
+        const doc = data.docs.includes(file);
+        const source = root && (doc || data.images.includes(file)) && await containedFile(root, file);
+        if (!source) return send(res, 404, { error: "Artifact not found." });
+        return await sendFile(res, source, doc ? "text/plain; charset=utf-8" : "image/png");
+      }
+      const jobs = data.turns.flatMap(turn => turn.job ? [turn.job] : []);
+      const profile = profiles.find(profile => profile.history.includes(id) || id.startsWith(`${profile.projectName}-`));
+      if (action === "summary" && req.method === "GET") {
+        const session = root && state?.state === "PENDING" ? await currentLegacySession(root) : undefined;
+        const playbookId = state?.playbookId ?? profile?.playbookId ??
+          [...playbooks].find(([, item]) => item.archivedRuns.some(run => run.id === id))?.[0];
+        const metadata = playbookId ? playbooks.get(playbookId) : undefined;
+        const [counts, sample, queueDepth] = await Promise.all([
+          metrics.counts(id), metrics.latest(jobs).catch(() => null), runQueueDepth().catch(() => null),
+        ]);
+        const summary = await runSummary({ id, workflow: state, data: { ...data, status: legacyStatus(data.status, session) },
+          metadata: !state || metadata?.workflow === state.workflowName ? metadata : undefined,
+          counts, sample, models, queueDepth, async loadEvidence(otherId) {
+            const other = await runDirectory(runs, otherId);
+            return other ? artifacts(other, false) : undefined;
+          } });
+        const availableActions = canAct(user, "launch") && state?.state === "PENDING" && summary.runStatus === sourceOnlyWaiting ? ["source-only"] :
+          session?.state === "ready" && canAct(user, "launch") ? ["resume"] :
+          state && canAct(user, state.state === "SUSPENDED" ? "launch" : "approve")
+          ? await runtime.availableActions(id, root, state.state, summary.stateVersion).catch(() => []) : [];
+        const display = env.TF4_BROWSER_VNC === "1" && env.TF4_CONSOLE_PUBLIC_URL !== "" && canAct(user, "launch") ?
+          await vncDisplay(id).catch(() => undefined) : undefined;
+        return res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" })
+          .end(serializeSummary({ ...summary, playbookId, availableActions,
+            vncAvailable: display?.state === "ready", vncRecovering: display?.state === "recovering",
+            legacySignIn: session && canAct(user, "launch") ? { probe: session.probe, attestation: session.attestation } : undefined }));
+      }
+      if (!action && req.method === "GET") {
+        const links = { ...(profile?.codeUrl ? { "Generated code": profile.codeUrl } : {}),
+          ...(profile?.prUrl ? { "Pull request": profile.prUrl } : {}) };
+        const [samples, assetReceipt] = await Promise.all([metrics.read(jobs), state ? runAssetReceipt(id) : undefined]);
+        return send(res, 200, { id, ...data, workflow: state, metrics: samples, links, assetReceipt });
+      }
+      return send(res, 405, { error: "Method not allowed." });
+    } catch {
+      if (!res.headersSent) send(res, 503, { error: "Console data or runtime is temporarily unavailable." });
+      else res.end();
+    }
+  });
+  const stopVnc = vncUpgrade(server, auth.authenticate, origin => {
+    if (env.TF4_BROWSER_VNC !== "1") return false;
+    return vncOriginAllowed(origin, extraVncOrigins, auth.mode === "local", server.address(),
+      env.TF4_CONSOLE_PUBLIC_URL ? new URL(env.TF4_CONSOLE_PUBLIC_URL).origin : undefined);
+  });
+  server.on("close", () => { stopVnc(); void Promise.allSettled([runtime.shutdown(), metrics.close()]); });
+  if (env.TF4_CONSOLE_RECOVER_WORKER === "1")
+    server.once("listening", () => {
+      void runtime.launchWorker().then(() => console.log("Local DBOS worker ready."))
+        .catch(() => console.error("Local DBOS worker could not start; check Crossplane and PostgreSQL."));
+    });
+  return server.listen(port, host);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) runConsole(startConsole);

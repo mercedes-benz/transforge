@@ -1,0 +1,20 @@
+# Configures openmrs to spring boot react console.
+# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+workflow: tf4.twin-generate
+steps:
+  - { id: prepare, title: Prepare and salvage legacy, operations: ["twin:prepare"], panels: [timeline] }
+  - { id: generate, title: Generate or restore candidate, operations: ["twin:generate", "twin:record-candidate", "twin:restore-candidate"], states: [generating], panels: [turns] }
+  - { id: compile, title: Compile candidate, operations: ["twin:compile"], states: [compiling, compile-failed], panels: [compiler] }
+  - { id: contract, title: Verify contract and fixtures, operations: ["twin:contract", "twin:fixture-preflight"], states: [contract-failed, blocked], panels: [contract] }
+  - { id: parity, title: Compare legacy and twin, operations: ["twin:validate", "twin:parity-failed"], states: [parity-failed], panels: [api, roles, rows, browser, images] }
+  - { id: promote, title: Promote the verified release, operations: ["twin:promote"], panels: [promotion, docs] }
+parityEngines:
+  - { id: fhir, title: FHIR/REST Contract Diff, step: parity, evidence: api, reference: "Legacy OpenMRS :18300 versus the staged candidate; FHIR response and HTTP status checks." }
+  - { id: oidc, title: "Keycloak OIDC Role Matrix (:18301)", step: parity, evidence: roles, reference: "Legacy permissions versus clinician/viewer access on the candidate using Keycloak :18301." }
+  - { id: db, title: "DB Row-Mutation Diff (:18300 vs :18302)", step: parity, evidence: rows, reference: "Legacy MySQL versus the staged candidate PostgreSQL; receipts expose row counts, not patient records." }
+  - { id: stagehand, title: "Stagehand UI I/O Parity (:18302)", step: parity, evidence: browser, reference: "Authenticated legacy browser workflow versus the staged candidate; the live preview is a separate link." }
+previews:
+  - { title: "Legacy OpenMRS :18300", url: "http://127.0.0.1:18300/openmrs/referenceapplication/login.page" }
+  - { title: "Keycloak :18301", url: "http://127.0.0.1:18301/" }
+  - { title: "Generated OpenMRS :18302", url: "http://127.0.0.1:18302/" }
