@@ -17,9 +17,22 @@ const exampleIds = new Set([
 ].map(value => value.replaceAll("-", "")));
 const holder = /^(?:\s*(?:\/\/|#|--|\/\*|\*|<!--|\{\{!))?\s*SPDX-FileCopyrightText: Mercede[s]-Benz Research and Development India Private Limited\s*(?:-->|\*\/|\}\})?\s*$/;
 const reuseHolder = /^SPDX-FileCopyrightText = "Mercede[s]-Benz Research and Development India Private Limited"$/;
-const disclosureLink = "[Vulnerability Reporting Policy](https://www.mercede" + "s-benz.com/en/whitehat/)";
+const organization = "Mercede" + "s-Benz";
+const githubOrg = "https://github.com/" + organization.toLowerCase();
+const disclosureLink = "[Vulnerability Reporting Policy](https://www." + organization.toLowerCase() + ".com/en/whitehat/)";
+const disclosureIntroduction = `It is the goal of ${organization} to offer its customers the best and most secure products such as connected cars and other services. ${organization} values the work of security researchers and whitehat hackers who spend time and effort helping us to achieve this goal.`;
+const conductLink = `[Code of Conduct](${githubOrg}/.github/blob/main/CODE_OF_CONDUCT.md)`;
+const issueLink = `[issue](${githubOrg}/transforge/issues)`;
+const provider = `Provider: ${organization} Research and Development India Private Limited.`;
+const institutionalLines: Record<string, readonly string[]> = {
+  "SECURITY.md": [disclosureIntroduction],
+  "README.md": [`See the ${conductLink}.`, provider],
+  "CODE_OF_CONDUCT.md": [`The central ${conductLink}`],
+  "CONTRIBUTING.md": [`Open an ${issueLink} for a defect,`],
+};
 
 function publicationLine(file: string, line: string) {
+  if (institutionalLines[file]?.includes(line)) return "";
   return file === "SECURITY.md" ? line.replace(disclosureLink, "") : line;
 }
 
@@ -65,4 +78,14 @@ test("only the exact disclosure link is allowed in the security policy", () => {
   assert.equal(identifiers.test(publicationLine("SECURITY.md", disclosureLink.replace("whitehat", "other"))), true);
   const unrelated = ["sso", "int.example"].join("-");
   assert.equal(identifiers.test(publicationLine("SECURITY.md", `${disclosureLink} ${unrelated}`)), true);
+});
+
+test("institutional documentation exceptions are limited to the exact line and file", () => {
+  for (const [file, lines] of Object.entries(institutionalLines)) {
+    for (const line of lines) {
+      assert.equal(identifiers.test(publicationLine(file, line)), false);
+      assert.equal(identifiers.test(publicationLine("docs/other.md", line)), true);
+      assert.equal(identifiers.test(publicationLine(file, `${line} extra`)), true);
+    }
+  }
 });

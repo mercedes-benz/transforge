@@ -8,7 +8,9 @@ IFS=$'\n\t'
 patched=$(mktemp -d)
 trap 'rm -rf -- "${patched:?}"' EXIT
 npm install --global --ignore-scripts --no-audit --no-fund npm@12.2.3
-npm install --prefix "$patched" --ignore-scripts --no-audit --no-fund tar@7.5.24
+tar_version=${1:-7.5.24}
+[[ "$tar_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+npm install --prefix "$patched" --ignore-scripts --no-audit --no-fund "tar@$tar_version"
 [[ -f "$patched/node_modules/tar/package.json" ]]
 
 root=$(npm root --global)/npm/node_modules

@@ -3,9 +3,5 @@
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Code of conduct
 
-Treat people with respect, welcome constructive disagreement, and focus
-feedback on the work. Harassment, threats, discrimination, and publishing
-someone else's private information without consent are not permitted.
-
-Report incidents privately to the project maintainers. They may remove
-content or restrict participation to protect the community.
+The central [Code of Conduct](https://github.com/mercedes-benz/.github/blob/main/CODE_OF_CONDUCT.md)
+applies to this project and explains how to report incidents privately.

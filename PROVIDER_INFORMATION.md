@@ -6,6 +6,7 @@
 ## Imprint
 
 Provider: Mercedes-Benz Research and Development India Private Limited.
+See the [provider imprint](https://www.mbrdi.co.in/#/contact-us).
 
 ## Maintainer contact
 

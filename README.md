@@ -59,14 +59,24 @@ report-only; High findings in other components and secret findings still block.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 For private vulnerability reporting, see [SECURITY.md](SECURITY.md).
+
+## Code of Conduct
+
+See the [Code of Conduct](https://github.com/mercedes-benz/.github/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 
 TransForge 4 is licensed under the [Eclipse Public License 2.0](LICENSE).
 See [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) for dependency license information.
 
-## Provider information
+## Provider Information
 
-See [PROVIDER_INFORMATION.md](PROVIDER_INFORMATION.md).
+Provider: Mercedes-Benz Research and Development India Private Limited.
+See the [provider imprint](https://www.mbrdi.co.in/#/contact-us) and
+[maintainer contact information](PROVIDER_INFORMATION.md#maintainer-contact).
+
+## Notice
+
+Source code has been tested solely for our own use cases, which might differ from yours.

@@ -49,7 +49,8 @@ Verify policy enforcement before executing any candidate there:
 TF4_VERIFY_KIND=1 ./node_modules/.bin/tsx --test tests/verify-isolation-kind.test.ts
 ```
 
-The opt-in enterprise builder runs only on verification kind. The first
+The enterprise builder defaults to verification kind. For the opt-in Azure
+path, see [AKS candidate verification](aks-candidate-verification.md). The first
 Crossplane-managed Job resolves and scans the Maven and npm dependency trees
 before compiling the committed backend and frontend. A second Job packages
 only the executable JAR with the built frontend in a pinned Java runtime.
@@ -281,13 +282,18 @@ uses the local kubelet certificate and hostname for scraping. Run it again
 after recreating the kind cluster. In a deployed cluster, use its managed
 metrics API instead of the kind installer.
 
-The running console samples Crossplane Job pods every 15 seconds and stores
-deduplicated samples in `tf4_console_job_samples` in the existing TF4
-Postgres database. CPU is reported in millicores; memory is working set.
+The Console queries Kubernetes using the `kind-tf4` context and `tf4`
+namespace. When deploying to a different cluster, check that the Console's
+Kubernetes configuration resolves those names before relying on telemetry.
+Every 15 seconds the Console samples running `tf4-` Job pods and stores
+deduplicated samples in `tf4_console_job_samples` in TF4 Postgres. CPU is
+reported in millicores; memory is working set.
 Active Jobs are nonterminal Jobs with `status.active > 0`. Workers are
 unfinished AgentRuns backed by an active Job with a non-terminating Running
 pod. Pending pods can count toward active Jobs but not workers.
 Replayed candidates link to the generation run rather than presenting the
 replay as a zero-token generation.
 Short-lived jobs can finish before the first sample. Missing samples are
-shown as unavailable, not zero.
+shown as unavailable, not zero. If live Job and worker counts are both
+unavailable, check Job listing access first. If only the worker count is
+unavailable, check AgentRun and pod listing access as well.
