@@ -1,5 +1,5 @@
 // Extracts a cited inventory from tracked legacy source files.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import path from "node:path";

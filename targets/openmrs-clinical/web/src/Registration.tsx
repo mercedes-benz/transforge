@@ -1,5 +1,5 @@
 // Implements registration.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { useState } from 'react';
 import type { FormEvent } from 'react';

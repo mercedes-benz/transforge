@@ -1,5 +1,5 @@
 // Implements actions.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import path from "node:path";
 import { Client } from "pg";
@@ -13,7 +13,7 @@ import { defaultDatabaseUrl } from "../esb/dbos.ts";
 import { containedFile } from "./artifacts.ts";
 
 /** Run Action. */
-export const runAction = z.enum(["retry", "promote", "resume", "source-only", "attest-sign-in"]);
+export const runAction = z.enum(["retry", "promote", "resume", "source-only", "start-deferred-parity", "attest-sign-in"]);
 /** Describes run Action. */
 export type RunAction = z.infer<typeof runAction>;
 /** Run Action Body. */

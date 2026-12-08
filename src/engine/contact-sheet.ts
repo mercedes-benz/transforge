@@ -1,5 +1,5 @@
 // Implements contact sheet.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { readdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";

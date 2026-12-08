@@ -1,5 +1,5 @@
 // Declares types for OpenMRS Stagehand integration.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import type { Accounts } from "./openmrs-browser-accounts.mjs";
 import type { loadTwinPlaybook } from "../modules/twin-browser-api/playbook.ts";

@@ -1,5 +1,5 @@
 // Implements verify kind.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -12,6 +12,7 @@ import { aksVerifier, verifyRegistrySignature } from "./verify-registry.ts";
 const run = promisify(execFile);
 const context = "kind-tf4-verify";
 const provider = "tf4-verifier-kubernetes";
+const workerBinding = "tf4-verifier-worker";
 const runLabel = "tf4.transforge.io/verify";
 /** Defines verifier Signing Job. */
 export const verifierSigningJob = "runtime-signing";
@@ -83,20 +84,32 @@ export class VerifyNamespace {
 
   async create() {
     await this.kubectl(["create", "-f", "-"], JSON.stringify({
-      apiVersion: "v1", kind: "Namespace", metadata: { name: this.namespace, labels: { "pod-security.kubernetes.io/enforce": "restricted" } },
+      apiVersion: "v1", kind: "Namespace", metadata: { name: this.namespace,
+        labels: { "pod-security.kubernetes.io/enforce": "restricted", ...(this.aksHost && { "tf4-verify": "true" }) } },
     }));
-    const items = [
-      resource("networking.k8s.io/v1", "NetworkPolicy", "default-deny",
-        { podSelector: {}, policyTypes: ["Ingress", "Egress"], ingress: [], egress: [] }),
+    if (this.aksHost) {
+      await this.waitForAksBinding();
+    }
+    const deny = resource("networking.k8s.io/v1", "NetworkPolicy", "default-deny",
+      { podSelector: {}, policyTypes: ["Ingress", "Egress"], ingress: [], egress: [] });
+    const items = this.aksHost ? [deny] : [deny,
       resource("kubernetes.m.crossplane.io/v1alpha1", "ProviderConfig", provider, { credentials: { source: "InjectedIdentity" } }),
       { apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: { name: provider }, rules: [
         { apiGroups: ["batch"], resources: ["jobs"], verbs: ["get", "list", "watch", "create", "update", "patch", "delete"] },
       ] },
       { apiVersion: "rbac.authorization.k8s.io/v1", kind: "RoleBinding", metadata: { name: provider },
         roleRef: { apiGroup: "rbac.authorization.k8s.io", kind: "Role", name: provider },
-        subjects: [{ kind: "ServiceAccount", name: this.aksHost ? "provider-kubernetes" : provider, namespace: "crossplane-system" }] },
+        subjects: [{ kind: "ServiceAccount", name: provider, namespace: "crossplane-system" }] },
     ];
     await this.command(["create", "-f", "-"], JSON.stringify({ apiVersion: "v1", kind: "List", items }));
+  }
+
+  private async waitForAksBinding() {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      if (await this.command(["--request-timeout=2s", "get", "rolebinding", workerBinding]).then(() => true, () => false)) return;
+      if (attempt < 19) await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    throw new Error("Kyverno did not provision the namespace-local verifier role.");
   }
 
   async allowEgressToMirror(name: string, mirror: URL) {
@@ -196,7 +209,7 @@ export class VerifyNamespace {
       metadata: { namespace: this.namespace, name },
     };
     if (options.validateManifest) await this.command(["create", "--dry-run=server", "-f", "-"], JSON.stringify(manifest));
-    await this.command(["create", "-f", "-"], JSON.stringify(resource("kubernetes.m.crossplane.io/v1alpha1", "Object", name, {
+    await this.command(["create", "-f", "-"], JSON.stringify(this.aksHost ? manifest : resource("kubernetes.m.crossplane.io/v1alpha1", "Object", name, {
       providerConfigRef: { name: provider, kind: "ProviderConfig" },
       forProvider: { manifest },
     })));
@@ -209,7 +222,7 @@ export class VerifyNamespace {
       }
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
-    throw new Error("Crossplane did not start the verifier job.");
+    throw new Error("The verifier job did not start.");
   }
 
   exec(pod: string, args: string[], input?: Buffer, maxBuffer?: number) {
@@ -218,7 +231,7 @@ export class VerifyNamespace {
 
   async close() {
     if (snapshotNamespace.safeParse(this.namespace).success) throw new Error("Snapshot namespaces are operator-managed.");
-    await this.command(["delete", "objects.kubernetes.m.crossplane.io", "--all", "--wait=true", "--timeout=60s"]);
+    if (!this.aksHost) await this.command(["delete", "objects.kubernetes.m.crossplane.io", "--all", "--wait=true", "--timeout=60s"]);
     await this.kubectl(["delete", "namespace", this.namespace, "--ignore-not-found", "--wait=true", "--timeout=60s"]);
   }
 }

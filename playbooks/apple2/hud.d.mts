@@ -1,5 +1,5 @@
 // Declares types for heads-up display rendering.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 type Hud = {
   elapsed: number; nextTime: number; request: number; message: string; timer: number;

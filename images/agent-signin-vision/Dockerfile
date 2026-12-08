@@ -1,5 +1,5 @@
 # Builds the agent signin vision container image.
-# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 # SPDX-License-Identifier: EPL-2.0
 FROM node:22.18.0-slim@sha256:752ea8a2f758c34002a0461bd9f1cee4f9a3c36d48494586f60ffce1fc708e0e
 COPY images/ca/ /usr/local/share/ca-certificates/

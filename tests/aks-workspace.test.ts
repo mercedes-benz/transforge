@@ -1,5 +1,5 @@
 // Verifies the AKS AgentRun workload uses run-scoped artifact transfer and POSIX staging.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -7,9 +7,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parse, parseAllDocuments } from "yaml";
 
-function renderWorkspace(env: NodeJS.ProcessEnv = {}) {
+function renderWorkspace(env: NodeJS.ProcessEnv = {}, args: string[] = []) {
   const image = "exampleregistry.azurecr.io/transforge4/runtime@sha256:" + "a".repeat(64);
-  return parse(execFileSync(process.execPath, ["infra/aks/render-agent-workspaces.mjs", image], { encoding: "utf8", env }));
+  return parse(execFileSync(process.execPath, ["infra/aks/render-agent-workspaces.mjs", image, ...args], { encoding: "utf8", env }));
 }
 
 test("the AKS workspace composition stages before sidecars and mounts only its run transfer directory", () => {
@@ -46,6 +46,23 @@ test("AKS workspace placement follows the configured pool and workload taint", (
   const pod = manifest.spec.pipeline[0].input.resources[0].base.spec.forProvider.manifest.spec.template.spec;
   assert.deepEqual(pod.nodeSelector, { "kubernetes.azure.com/agentpool": "builds" });
   assert.deepEqual(pod.tolerations, [{ key: "workload", operator: "Equal", value: "tf4-builds", effect: "NoSchedule" }]);
+});
+
+test("the isolated workspace scopes live output to a turn on its own claim", () => {
+  const manifest = renderWorkspace({}, ["isolated-workspace", "isolated-runs"]);
+  const [{ base, patches }] = manifest.spec.pipeline[0].input.resources;
+  const { spec: { template } } = base.spec.forProvider.manifest;
+  assert.equal(manifest.metadata.name, "isolated-workspace");
+  assert.equal(template.metadata.labels["tf4.transforge.io/workspace"], "isolated-workspace");
+  assert.equal(template.spec.volumes[1].persistentVolumeClaim.claimName, "isolated-runs");
+  assert.equal(template.spec.volumes[2].configMap.name, "isolated-workspace");
+  const [agent] = template.spec.containers;
+  assert.equal(agent.command.at(-1), "live-output");
+  assert.deepEqual(agent.volumeMounts.at(-1), { name: "transfer", mountPath: "/work/output" });
+  const binding = patches.find((patch: { toFieldPath?: string }) =>
+    patch.toFieldPath?.endsWith(`volumeMounts[${agent.volumeMounts.length - 1}].subPath`));
+  assert.equal(binding.fromFieldPath, "spec.runDir");
+  assert.equal(binding.transforms[0].string.fmt, "%s/output");
 });
 
 test("the AKS worker uses an explicit cluster CA and projected service account token file", () => {

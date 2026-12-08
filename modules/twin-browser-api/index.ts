@@ -1,5 +1,5 @@
 // Implements index.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { isDeepStrictEqual } from "node:util";
 import { iterationDecision, repeatedFailures } from "../decision-rules/index.ts";

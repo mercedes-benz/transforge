@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Upgrades the npm CLI and patches its bundled tar copies.
-# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 # SPDX-License-Identifier: EPL-2.0
 set -euo pipefail
 IFS=$'\n\t'

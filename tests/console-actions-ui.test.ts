@@ -1,5 +1,5 @@
 // Tests console actions ui.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -31,6 +31,12 @@ test("the console enables only authorized available actions and sends the displa
     await controls[2]?.click?.();
     assert.deepEqual(calls, [["retry", "displayed-version"], ["resume", "displayed-version"]]);
     assert.ok((runActionControls(summary, { canApprove: false }, submit) as Button[]).every(button => button.disabled && !button.click));
+    const deferred = { ...summary, availableActions: ["start-deferred-parity"] };
+    const [attach] = runActionControls(deferred, { canLaunch: true }, submit, ["start-deferred-parity"]) as Button[];
+    assert.equal(attach?.textContent, "Start Parity");
+    assert.equal(attach?.disabled, false);
+    await attach?.click?.();
+    assert.deepEqual(calls.at(-1), ["start-deferred-parity", "displayed-version"]);
   } finally {
     if (original === undefined) Reflect.deleteProperty(globalThis, "document");
     else Object.defineProperty(globalThis, "document", original);

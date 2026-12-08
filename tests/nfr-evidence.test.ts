@@ -1,10 +1,12 @@
 // Tests nfr evidence.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { parse } from "yaml";
+import { liveNfrPlan, selectLiveNfrPlan } from "../src/checks/live-nfr-plan.ts";
+import { measureLiveNfr } from "../src/checks/live-nfr-probes.ts";
 import { measureNfrRoleMatrix, measureShiftJisAdapter } from "../src/checks/nfr-evidence.ts";
 import type { LockedNfrRules } from "../src/engine/nfr-contract.ts";
 import { planNfrTwins, verifyLocalTwinImages } from "../src/engine/nfr-twins.ts";
@@ -74,4 +76,36 @@ test("NFR twin provisioning plans only declared modules with pinned runtime imag
   });
   assert.equal(planNfrTwins([{ id: "batch", mode: "assume", spec: "02:00 JST",
     assumedTwinModule: "virtual-clock", banLegacyLibs: [] }], {}).clock, true);
+});
+
+test("live NFR probes use distinct fixture role credentials and verify both binary directions", async () => {
+  const roleMatrix = {
+    identityPath: "/identity", roles: [{ id: "staff", tokenEnv: "TF4_NFR_ROLE_STAFF" }, { id: "guest", tokenEnv: "TF4_NFR_ROLE_GUEST" }],
+    screens: [{ id: "catalog", path: "/catalog", selector: "#catalog" }],
+    cells: [{ role: "staff", screen: "catalog", allowed: true }, { role: "guest", screen: "catalog", allowed: false }],
+  };
+  const shiftJis = { encodePath: "/exchange/encode", decodePath: "/exchange/decode" };
+  const plan = liveNfrPlan.parse({ roleMatrix, shiftJis });
+  assert.equal(liveNfrPlan.safeParse({ roleMatrix: { ...roleMatrix, cells: [roleMatrix.cells[0], roleMatrix.cells[0]] } }).success, false);
+  assert.equal(selectLiveNfrPlan(plan, [])?.roleMatrix, undefined);
+  assert.equal(selectLiveNfrPlan(plan, ["shift-jis-adapter"])?.roleMatrix, undefined);
+  const env = { TF4_NFR_ROLE_STAFF: "fixture-staff", TF4_NFR_ROLE_GUEST: "fixture-guest" };
+  const encoded = new Map([["ABC\r\n", "4142430d0a"], ["日本", "93fa967b"], ["あいう", "82a082a282a4"], ["ｶﾅ", "b6c5"]]);
+  type Input = { kind: string; role: string; token: string; identityPath: string; path: string; hex: string };
+  const probe = async (raw: object, fail?: "allow-all" | "bad-decode") => {
+    const input = raw as Input;
+    if (input.kind === "role") {
+      assert.equal(input.token, `fixture-${input.role}`);
+      assert.equal(input.identityPath, "/identity");
+      assert.equal(input.path, "/catalog");
+      return input.role === "staff" || fail === "allow-all" ? { status: 200, reachedScreen: true } : { status: 403, reachedScreen: false };
+    }
+    const body = Buffer.from(input.hex, "hex");
+    return { hex: input.path === shiftJis.encodePath ? encoded.get(body.toString("utf8")) :
+      fail === "bad-decode" ? "00" : Buffer.from(new TextDecoder("shift_jis", { fatal: true }).decode(body)).toString("hex") };
+  };
+  assert.deepEqual(await measureLiveNfr(plan, probe, env), { "role-matrix": true, "shift-jis-adapter": true });
+  assert.equal((await measureLiveNfr(plan, input => probe(input, "allow-all"), env))["role-matrix"], false);
+  assert.equal((await measureLiveNfr(plan, input => probe(input, "bad-decode"), env))["shift-jis-adapter"], false);
+  assert.equal((await measureLiveNfr(plan, probe, { ...env, TF4_NFR_ROLE_GUEST: env.TF4_NFR_ROLE_STAFF }))["role-matrix"], false);
 });

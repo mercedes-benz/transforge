@@ -1,5 +1,5 @@
 // Implements workspace view.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { card, el, runLogs } from "./detail.mjs";
 import { nfrContractPanel } from "./nfr-contract.mjs";
@@ -14,6 +14,7 @@ export function workspaceContent({ step, current, summary, evidence, session, ap
   const actions = summary.availableActions ?? [];
   const isCurrent = !step || step.id === current?.id;
   const action = (!step || step.source === "promote") && actions.includes("promote") ? "promote" :
+    isCurrent && actions.includes("start-deferred-parity") ? "start-deferred-parity" :
     isCurrent && actions.includes("retry") ? "retry" :
     isCurrent && actions.includes("resume") ? "resume" : undefined;
   if (action && !(step?.id === "signin" && summary.runStatus === "ready")) {

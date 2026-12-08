@@ -1,5 +1,5 @@
 // Implements shadow.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 /** Defines shadow Id. */
 export const shadowId = 1;

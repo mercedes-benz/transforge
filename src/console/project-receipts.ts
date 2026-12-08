@@ -1,5 +1,5 @@
 // Implements project receipts.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { Client } from "pg";
 import type { Project } from "../project/schema.ts";

@@ -1,5 +1,5 @@
 // Implements legacy wiring stage.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -111,7 +111,7 @@ export async function recordLegacyGateVerdict(runDir: string, contract: LegacyEn
     })) : [];
   const libraryScan = build?.passed && "libraryScan" in wiring && wiring.libraryScan ?
     [...new Set([...wiring.libraryScan, ...forbiddenDependencies])].sort() : undefined;
-  const nfr = await nfrVerdict(rules, { functional: {}, readyTwins, libraryScan });
+  const nfr = await nfrVerdict(rules, { functional: deployment?.nfrFunctional ?? {}, readyTwins, libraryScan });
   const unmetNfrs = nfr.filter(row => sourceOnly ? !row.checks.bans || !row.checks.twin : !row.passed).length;
   const failures: string[] = [...pdfInterfaceErrors];
   if (build?.passed === false) failures.push(...build.failures);
@@ -163,5 +163,6 @@ export async function recordLegacyGateVerdict(runDir: string, contract: LegacyEn
     entryPointContractSha256: contract.sha256, ...verdict, ...(sourceOnly && { sourceOnly }), ...(dispatchBlock && { dispatchBlock }),
     assumedCount,
   });
-  return { failures, patchable, allowParityPending: "allowParityPending" in verdict && verdict.allowParityPending };
+  return { failures, patchable, allowPublication: verdict.allow,
+    allowParityPending: "allowParityPending" in verdict && verdict.allowParityPending };
 }

@@ -1,5 +1,5 @@
 // Implements openmrs promote.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { access, cp, lstat, mkdir, readdir, realpath, rename } from "node:fs/promises";

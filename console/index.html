@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Provides the console page shell. -->
-<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 <html lang="en">
 <head>
@@ -107,6 +107,7 @@
         <label><input type="checkbox" name="salvageAndDomainGraph" checked>Run Salvage &amp; Domain Graph (AGE + pgvector)</label>
         <label><input type="checkbox" name="strictTwinParity" checked>Strict Twin Parity Gate</label>
         <label id="source-only-setting" hidden><input type="checkbox" name="sourceOnly">Source-only (parity deferred; unverified candidate branch only)</label>
+        <label id="defer-parity-setting" hidden><input type="checkbox" name="deferParity">Convert now, parity later (keep candidate private in this run)</label>
         <div id="live-replay-setting" hidden>
           <label><input type="checkbox" name="liveReplay" aria-describedby="live-replay-notice">Live replay for interactive enterprise conversion</label>
           <p class="muted" id="live-replay-notice"></p>

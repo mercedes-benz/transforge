@@ -1,5 +1,5 @@
 // Implements workspace steps.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { el } from "./detail.mjs";
 
@@ -44,7 +44,8 @@ export function workspaceSteps(summary, operations = []) {
   }) : summary.steps.map(step => ({ ...step, source: step.id,
     icon: flow.find(([id, source]) => id === step.id || source === step.id)?.[4] ?? fallback,
     purpose: "Inspect the work and prerequisites for this workflow step." }));
-  const sourceOnly = operations.some(step => step.name === "source-only:record" && step.finished && !step.failed);
+  const sourceOnly = operations.some(step => step.name === "source-only:record" && step.finished && !step.failed) &&
+    !operations.some(step => step.name === "deferred-parity:bind" && step.finished && !step.failed);
   return steps.map(step => ({ ...step, phase: sourceOnly && ["signin", "replay", "parity"].includes(step.id) ? "deferred" :
     sourceOnly && step.id === "crawl" && summary.runStatus !== "waiting_operator_decisions" ? "deferred" : step.status === "passed" ? "done" :
     step.status === "failed" ? "blocked" : step.status === "pending" ? "locked" : "active" }));

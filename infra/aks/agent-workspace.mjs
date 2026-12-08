@@ -1,5 +1,5 @@
 // Stages an AgentRun's input and workspace on POSIX storage and exports its artifacts.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { spawnSync } from "node:child_process";
 import console from "node:console";
@@ -37,7 +37,8 @@ try {
       tar(["-cf", "/transfer/workspace.next.tar", "--exclude=.git", "--exclude=node_modules", "-C", "/work/workspace", "."]);
       renameSync("/transfer/workspace.next.tar", "/transfer/workspace.result.tar");
     }
-    cpSync("/work/output", "/transfer/output", { recursive: true, verbatimSymlinks: true });
+    if (process.argv[2] !== "live-output")
+      cpSync("/work/output", "/transfer/output", { recursive: true, verbatimSymlinks: true });
     process.exitCode = status;
   }
 } catch (error) {

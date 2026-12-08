@@ -1,5 +1,5 @@
 // Exchanges per-turn POSIX workspace archives without sharing Git metadata.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { cp, lstat, mkdtemp, readdir, readlink, rm } from "node:fs/promises";

@@ -1,18 +1,18 @@
 # Declares licensing metadata for commentless and byte-stable assets.
-# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 # SPDX-License-Identifier: EPL-2.0
 version = 1
 
 [[annotations]]
 path = ["infra/aks/kubectl/go.sum"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "Mercedes-Benz Research and Development India Private Limited"
+SPDX-FileCopyrightText = "Copyright (c) 2026 Mercedes-Benz Group AG"
 SPDX-License-Identifier = "EPL-2.0"
 
 [[annotations]]
 path = ["package.json", "package-lock.json", "tsconfig.json", "playbooks/decisions/*.json", "targets/openmrs-clinical/web/package.json", "targets/openmrs-clinical/web/package-lock.json", "targets/openmrs-clinical/web/tsconfig.json", "infra/terraform/.terraform.lock.hcl", "prompts/*.hbs", "skills/*.md"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "Mercedes-Benz Research and Development India Private Limited"
+SPDX-FileCopyrightText = "Copyright (c) 2026 Mercedes-Benz Group AG"
 SPDX-License-Identifier = "EPL-2.0"
 
 [[annotations]]

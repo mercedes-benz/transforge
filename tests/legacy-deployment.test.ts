@@ -1,9 +1,10 @@
 // Tests legacy deployment.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyLegacyDeployment, type DeployVerifier } from "../src/checks/legacy-deployment.ts";
+import { liveNfrPlan, liveNfrProof } from "../src/checks/live-nfr-plan.ts";
 import { approvedMutations, mutationPermission, recordMutationApproval } from "../src/engine/legacy-mutation.ts";
 import { mutationDefinition, mutationDefinitionSha } from "../src/engine/legacy-mutation-definition.ts";
 
@@ -32,6 +33,17 @@ test("deployment requires healthy candidate digest and exact seed parity", async
     image: `registry.example/candidate:latest@${candidate.imageDigest}`, candidateSeed: [{ ...row, rows: 43 }] });
   const bad = await verifyLegacyDeployment(candidate, structure, [row], deployBad);
   assert.deepEqual([bad.passed, bad.patchable, bad.failures.length], [false, true, 2]);
+  const plan = liveNfrPlan.parse({ shiftJis: { encodePath: "/encode", decodePath: "/decode" } });
+  const functional = { "shift-jis-adapter": true };
+  const proof = liveNfrProof(candidate, plan, functional);
+  const observe = async (nfr: unknown, verifier = deploy) =>
+    verifyLegacyDeployment(candidate, structure, [row], async () => ({ ...await verifier(candidate), nfr }), plan);
+  assert.deepEqual((await observe(proof)).nfrFunctional, functional);
+  assert.deepEqual((await observe({ ...proof, receipt: { ...proof.receipt, candidateSha: "d".repeat(40) } })).nfrFunctional, {});
+  assert.deepEqual((await observe({ ...proof, receipt: { ...proof.receipt, observedImageDigest: `sha256:${"d".repeat(64)}` } })).nfrFunctional, {});
+  assert.deepEqual((await observe({ ...proof, planSha256: "d".repeat(64) })).nfrFunctional, {});
+  assert.deepEqual((await observe(undefined)).nfrFunctional, {});
+  assert.equal((await observe(proof, deployBad)).nfrFunctional, undefined);
 });
 
 test("mutation approvals stay scoped to an action, version, run and candidate", async () => {

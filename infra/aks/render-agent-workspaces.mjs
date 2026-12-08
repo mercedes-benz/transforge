@@ -1,15 +1,20 @@
 // Derives the AKS POSIX-workspace composition from the standard AgentRun Job.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import YAML from "yaml";
 
-const [stageImage] = process.argv.slice(2);
+const [stageImage, compositionName = "agentrun-aks-workspace", runsClaim = "runs"] = process.argv.slice(2);
 if (!/^[a-z0-9]{5,50}\.azurecr\.io\/transforge4\/runtime@sha256:[0-9a-f]{64}$/.test(stageImage ?? ""))
   throw new Error("Expected the pinned TF4 workspace staging image.");
+const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+if (!label.test(compositionName) || !label.test(runsClaim) ||
+    (compositionName === "agentrun-aks-workspace") !== (runsClaim === "runs"))
+  throw new Error("Expected a separate composition and runs claim for an isolated runtime.");
+const isolated = runsClaim !== "runs";
 const composition = YAML.parse(readFileSync("infra/crossplane/composition.yaml", "utf8"));
-composition.metadata.name = "agentrun-aks-workspace";
+composition.metadata.name = compositionName;
 const resource = composition.spec.pipeline[0].input.resources[0];
 const job = resource.base.spec.forProvider.manifest;
 job.metadata.namespace = "transforge4";
@@ -30,8 +35,8 @@ agent.volumeMounts = [
 ];
 pod.volumes = [
   { name: "stage", emptyDir: { sizeLimit: "20Gi" } },
-  { name: "transfer", persistentVolumeClaim: { claimName: "runs" } },
-  { name: "bootstrap", configMap: { name: "agentrun-aks-workspace" } }, ...pod.volumes.slice(3),
+  { name: "transfer", persistentVolumeClaim: { claimName: runsClaim } },
+  { name: "bootstrap", configMap: { name: compositionName } }, ...pod.volumes.slice(3),
 ];
 pod.initContainers = [{
   name: "stage-workspace", image: stageImage, command: ["node", "/tf4-transfer/agent-workspace.mjs", "stage"],
@@ -53,6 +58,15 @@ for (const patch of resource.patches) {
 }
 for (const mount of ["initContainers[0].volumeMounts[1]", "containers[0].volumeMounts[1]"]) {
   resource.patches.push({ type: "FromCompositeFieldPath", fromFieldPath: "spec.runDir", toFieldPath: `${transfer}.${mount}.subPath`,
+    policy: { fromFieldPath: "Required" } });
+}
+if (isolated) {
+  job.spec.template.metadata = { labels: { "tf4.transforge.io/workspace": compositionName } };
+  agent.command.push("live-output");
+  agent.volumeMounts.push({ name: "transfer", mountPath: "/work/output" });
+  resource.patches.push({ type: "FromCompositeFieldPath", fromFieldPath: "spec.runDir",
+    toFieldPath: `${transfer}.containers[0].volumeMounts[${agent.volumeMounts.length - 1}].subPath`,
+    transforms: [{ type: "string", string: { type: "Format", fmt: "%s/output" } }],
     policy: { fromFieldPath: "Required" } });
 }
 process.stdout.write(YAML.stringify(composition));

@@ -1,5 +1,5 @@
 // Implements assets.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
@@ -40,6 +40,41 @@ async function agentDefinition(repo: string, id: string) {
   return { config, source };
 }
 
+const skillMetadata = z.strictObject({
+  name: assetId, description: z.string().trim().min(1).max(1024), trigger: z.string().trim().min(1).max(1024),
+});
+const playbookSelection = z.object({ skills: z.array(assetId).max(30).optional() });
+const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+async function playbookSkill(repo: string, id: string) {
+  const skill = await asset(repo, `skills/${id}.md`);
+  validatePlaybookSkill(skill.contents, id);
+  return skill;
+}
+
+/** Validate the metadata and workflow sections of an explicitly selected skill. */
+export function validatePlaybookSkill(contents: string, id: string) {
+  const metadata = frontmatter.exec(contents)?.[1];
+  if (!metadata || skillMetadata.parse(parse(metadata)).name !== id)
+    throw new Error("Playbook skill metadata must match its selected ID.");
+  const body = contents.replace(frontmatter, "").replace(/\r\n/g, "\n");
+  for (const [heading, entry] of [
+    ["Steps", /^1\. \S/m],
+    ["Completion checklist", /^- \[ \] \S/m],
+    ["Stop when unsure", /^Example: \S/m],
+  ] as const) {
+    const section = body.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0];
+    if (!section || !entry.test(section)) throw new Error(`Playbook skill requires a populated ${heading} section.`);
+  }
+}
+
+/** Include structured skill instructions for runners that read only the turn prompt. */
+export function withStructuredSkills(prompt: string, assets?: ReceiptAsset[]) {
+  const instruction = assets?.filter(item => item.path.startsWith("skills/") && frontmatter.test(item.contents))
+    .map(item => item.contents.replace(frontmatter, "").trim()).join("\n\n");
+  return instruction ? `${instruction}\n\n${prompt}` : prompt;
+}
+
 /** Returns agent Definitions. */
 export async function agentDefinitions(repo: string) {
   return Promise.all((await readdir(path.join(repo, "agents"))).filter(file => file.endsWith(".yaml"))
@@ -51,13 +86,15 @@ export async function readRunAssets(repo: string, playbook: string, agentId: str
   const { config, source } = await agentDefinition(repo, agentId);
   if (!config.image) throw new Error("The selected agent has no runtime image.");
   const relative = path.relative(repo, playbook);
-  const [book, skills, prompts] = await Promise.all([
-    asset(repo, relative),
-    Promise.all(config.skills.map(id => asset(repo, `skills/${id}.md`))),
+  const book = await asset(repo, relative);
+  const selected = new Set(playbookSelection.parse(parse(book.contents)).skills);
+  const skills = new Set([...config.skills, ...selected]);
+  const [resolvedSkills, prompts] = await Promise.all([
+    Promise.all([...skills].map(id => selected.has(id) ? playbookSkill(repo, id) : asset(repo, `skills/${id}.md`))),
     readdir(path.join(repo, "prompts")).then(files => Promise.all(files.filter(file => file.endsWith(".hbs"))
       .map(file => asset(repo, `prompts/${file}`)))),
   ]);
-  return [source, book, ...skills, ...prompts];
+  return [source, book, ...resolvedSkills, ...prompts];
 }
 
 /** Returns active Agent. */
@@ -82,6 +119,12 @@ export async function renderPrompt(name: string, data: object, assets?: ReceiptA
   const source = assets ? assets.find(item => item.path === relative) : await asset(root, relative);
   if (!source) throw new Error("Prompt not found in the run receipt.");
   return Handlebars.compile(source.contents, { strict: true, noEscape: true })(data).replace(/\n$/, "");
+}
+
+/** Render a new prompt version only when it belongs to this run. */
+export function renderPromptV2(name: string, data: object, assets?: ReceiptAsset[]) {
+  const versioned = `${assetId.parse(name)}-v2`;
+  return renderPrompt(!assets || assets.some(item => item.path === `prompts/${versioned}.hbs`) ? versioned : name, data, assets);
 }
 
 /** Returns skill Text. */

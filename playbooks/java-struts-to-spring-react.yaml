@@ -1,8 +1,9 @@
 # Configures java struts to spring react.
-# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 # SPDX-License-Identifier: EPL-2.0
 id: java-struts-to-spring-react
 title: Java Struts to Spring Boot and React
+skills: [source-fidelity-v2, java-migration, dependency-pinning, api-wiring, verification-evidence, escalation]
 spec:
   svfPdf:
     nfr: print-reports

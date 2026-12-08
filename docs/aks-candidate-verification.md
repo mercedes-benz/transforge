@@ -1,5 +1,5 @@
 <!-- Documents the AKS candidate verifier. -->
-<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # AKS candidate verification
 
@@ -13,18 +13,55 @@ verifier into AKS, configure these values for the worker or CLI:
 | `TF4_VERIFY_ACR_HOST` | The ACR hostname, without a scheme or repository path. |
 | `TF4_VERIFY_COSIGN_PUBLIC_KEY` | An absolute path to the approved Cosign public key. |
 
-The worker needs `kubectl`, `regctl`, and `cosign` on its PATH. Give its
+The AKS runtime image builds pinned `regctl` and `cosign` binaries alongside
+`kubectl`. Give the worker's
 registry identity permission to push to `transforge4/verified-candidate` and
 read the images and signatures used by verification. Separately, verify that
 nodes on the AKS `agents` pool can pull those images: the worker's registry
 credentials are not passed to the Jobs.
 
-Confirm that the Crossplane Kubernetes provider runs as `provider-kubernetes`
-in `crossplane-system`. The verifier creates a restricted temporary namespace
-with default-deny networking and binds that service account to manage Jobs
-there. The AKS Jobs select the `agents` pool and tolerate
+For an isolated Console and worker, mount the approved private project
+definitions via `TF4_PROJECTS_DIR` rather than including them in the image.
+Set `TF4_AGENT_WORKSPACE=ephemeral`, `TF4_AGENT_NAMESPACE` and the renderer's
+separate `TF4_AGENT_COMPOSITION` name on both processes. Configure the
+`TF4_AKS_IMAGE_CODEX`, `TF4_AKS_IMAGE_CONTROLLER_BROWSER` and
+`TF4_AKS_IMAGE_VNC` digests for their local image references. Verify the
+display through an isolated credential-free browser fixture before launch;
+image configuration alone does not prove that the registry pull, sidecars or
+websocket proxy work.
+
+Install the [worker verifier access policies](aks-worker-source-verifier.md).
+The AKS verifier creates a restricted temporary namespace, waits for Kyverno
+to grant its worker the namespace-local permissions, and configures
+default-deny networking before creating Jobs. The AKS Jobs select the `agents` pool and tolerate
 `workload=tf4-agents:NoSchedule`. Prove network policy enforcement on the
 target cluster before running a candidate.
+
+## Live NFR probes
+
+Full and deferred parity use the locked rule verifier names to select probes
+from the project's optional `liveNfr` configuration. The source-only phase
+does not run these probes. The configured, pinned browser verifier image
+(`TF4_VERIFY_BROWSER_IMAGE` or the Console verifier's `browser` field) runs
+the probes against only the candidate whose image the deployment step observed.
+
+- `liveNfr.roleMatrix` declares `identityPath`, `roles` (each with `id`
+  and `tokenEnv`), `screens` (each with `id`, `path`, `selector` and
+  optional reviewed GET `reads`), and `cells` (each with `role`, `screen`
+  and `allowed`). Inject distinct, synthetic fixture credentials via
+  worker Secret-backed `TF4_NFR_ROLE_*` variables. The candidate identity
+  endpoint must return HTTP 200 with a JSON `role` that matches the
+  fixture identity. Each screen must have both allowed and denied cells.
+- `liveNfr.shiftJis` declares distinct `encodePath` and `decodePath`
+  endpoints. The encoder accepts UTF-8 text and returns Shift-JIS bytes;
+  the decoder accepts `application/octet-stream` and returns UTF-8 bytes.
+  Both use POST and must return HTTP 200. The verifier compares both
+  directions against independent fixed vectors, including non-ASCII bytes.
+
+Probe results are recorded with the run ID, candidate commit, observed
+image digest and selected plan hash in the deployment receipt. Missing
+or mismatched evidence fails the NFR verdict. Library bans, twin readiness
+and the existing parity and promotion gates remain independent.
 
 Configure the builder, packager, and deployment helper images by immutable,
 approved ACR digest. Maven mirror and offline cache requirements still apply;
@@ -34,3 +71,25 @@ does **not** sign the candidate. Before deployment verification can start its
 Job, scan and sign that exact digest through the approved release process.
 The verifier checks the Cosign signature before creating each AKS Job. Do not
 mount a signing key on the worker or relax admission to run an unsigned image.
+
+### Signing window
+
+Before changing the shared signing token or its scope, granting Key Vault
+access, or creating signer resources, acquire the `tf4-signing-window` Lease
+in the runtime namespace. Use a unique holder identity per invocation, UTC
+`acquireTime` and `renewTime`, and `leaseDurationSeconds: 1800`. If the Lease
+does not exist, acquire it by creating it. If it exists with no holder, use
+the current `metadata.resourceVersion` in a replacement so only one caller
+can acquire it. On conflict, re-read the Lease rather than proceeding.
+
+If another invocation holds the Lease, wait and retry. An expired Lease is
+not proof that its Azure grants or signer resources were torn down. Do not
+take over or clean up another invocation's window; coordinate recovery with
+its owner. Renew the Lease with a resource-version check during long
+operations and confirm ownership before entering or tearing down the window.
+
+Keep the Lease held until the invocation has disabled the temporary token,
+restored its original scope, revoked its Key Vault grant, and removed its
+temporary resources. Clear the holder with a resource-version check only
+after confirming teardown succeeded. If teardown is incomplete or ownership
+is uncertain, stop and escalate; do not release the Lease.

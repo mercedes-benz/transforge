@@ -1,5 +1,5 @@
 // Declares types for high-resolution graphics decoding.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 /** Returns unpack Hgr Page. */
 export function unpackHgrPage(page: Uint8Array): Uint8Array;

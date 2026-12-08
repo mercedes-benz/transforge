@@ -1,5 +1,5 @@
 <!-- Tracks notable changes to TransForge. -->
-<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Changelog
 
@@ -27,6 +27,9 @@ Notable changes are documented here, following [Keep a Changelog](https://keepac
   returning successful response headers.
 
 ### Security
+
+- Update the OpenMRS sample's Spring Boot, React, and Vite dependencies and
+  refresh the Go dependencies used to build the runtime's kubectl binary.
 
 - Run AgentRun containers with read-only root filesystems and writable scratch
   mounts, and deny workload access to the cloud metadata endpoint.

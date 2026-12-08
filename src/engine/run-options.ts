@@ -1,5 +1,5 @@
 // Implements run options.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
 
@@ -11,6 +11,7 @@ export const runModes = z.strictObject({
   sameLookAndFeel: z.boolean(), salvageAndDomainGraph: z.boolean(), strictTwinParity: z.boolean(),
   liveReplay: z.boolean().optional(),
   sourceOnly: z.boolean().optional(),
+  deferParity: z.boolean().optional(),
 });
 /** Defines operator Settings. */
 export const operatorSettings = z.strictObject({

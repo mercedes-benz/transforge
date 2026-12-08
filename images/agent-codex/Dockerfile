@@ -1,5 +1,5 @@
 # Builds the agent codex container image.
-# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 # SPDX-License-Identifier: EPL-2.0
 FROM node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6
 # Corporate TLS-inspecting proxies: images/ca/corp-ca.pem (gitignored, from infra/kind/corp-ca.sh) is trusted when present.

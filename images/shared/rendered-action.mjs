@@ -1,5 +1,5 @@
 // Implements rendered action.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 /** Returns rendered Action. */
 export async function renderedAction(page, address, read, messages, marker, apiAddress) {

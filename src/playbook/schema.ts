@@ -1,5 +1,5 @@
 // Implements schema.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -38,6 +38,7 @@ const defaultAgentImages = { codex: "tf4/agent-codex:0.1.0", fake: "tf4/agent-fa
 /** Defines playbook Schema. */
 export const playbookSchema = z.strictObject({
   id, title: z.string().min(1),
+  skills: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/)).max(30).optional(),
   spec: z.strictObject({ nfrSchema, svfPdf: z.strictObject({
     nfr: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
     protocol: z.literal("svf-pdf-v1"),

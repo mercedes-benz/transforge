@@ -1,5 +1,5 @@
 // Implements vnc.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -7,7 +7,7 @@ import type { IncomingMessage, Server } from "node:http";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { z } from "zod";
-import { kubeContext, kubectl } from "../agents/crossplane.ts";
+import { agentNamespace, kubectl, kubectlContext } from "../agents/crossplane.ts";
 import { runId } from "./artifacts.ts";
 import { canAct, type consoleAuth } from "./auth.ts";
 import { vncCloseCode } from "./vnc-close.ts";
@@ -45,12 +45,12 @@ export function vncOriginAllowed(origin: string, extra: ReadonlySet<string>, loc
 /** Returns vnc Display. */
 export async function vncDisplay(id: string, control = kubectl): Promise<{ state: "ready"; pod: string } | { state: "recovering" } | undefined> {
   if (!runId.safeParse(id).success) return;
-  const list = claims.parse(JSON.parse(await control(["-n", "tf4", "get", "agentruns", "-o", "json", "--request-timeout=5s"])));
+  const list = claims.parse(JSON.parse(await control(["-n", agentNamespace(), "get", "agentruns", "-o", "json", "--request-timeout=5s"])));
   const jobs = new Set(list.items.filter(({ metadata, spec }) => !metadata.deletionTimestamp &&
     ["controller-browser", "legacy-browser"].includes(spec.runtime) && spec.vncImage && spec.runDir.startsWith(`${id}/agent/`))
     .map(({ metadata }) => `${metadata.name}-job`));
   if (!jobs.size) return;
-  const pods = resources.parse(JSON.parse(await control(["-n", "tf4", "get", "pods", "-l", "tf4.transforge.io/vnc=true", "-o", "json", "--request-timeout=5s"])));
+  const pods = resources.parse(JSON.parse(await control(["-n", agentNamespace(), "get", "pods", "-l", "tf4.transforge.io/vnc=true", "-o", "json", "--request-timeout=5s"])));
   const selected = pods.items.filter(({ metadata, status }) => !metadata.deletionTimestamp && status?.phase === "Running" &&
     jobs.has(metadata.labels?.["batch.kubernetes.io/job-name"] ?? ""));
   const sidecarReady = (pod: typeof selected[number], name: string) =>
@@ -164,7 +164,7 @@ function proxyUpgrade(req: IncomingMessage, socket: Duplex, peer: Duplex, head: 
 
 function portForward(pod: string, client: Duplex): Promise<Duplex> {
   return new Promise((resolve, reject) => {
-    const child = spawn("kubectl", ["--context", kubeContext, "-n", "tf4", "port-forward",
+    const child = spawn("kubectl", [...kubectlContext(), "-n", agentNamespace(), "port-forward",
       "--address", "127.0.0.1", `pod/${podName.parse(pod)}`, ":6080"], { stdio: ["ignore", "pipe", "ignore"] });
     let output = "";
     const stop = () => { clearTimeout(timer); child.kill(); };

@@ -1,0 +1,9 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+SPDX-License-Identifier: EPL-2.0
+--~}}
+Before returning:
+- Check that the patch is limited to the reported compiler diagnostics and allowed files.
+- Preserve runtime behavior; report any diagnostics you could not resolve without changing it.
+
+Example: If compilation would require deleting an authorization call and no compatible signature is established, stop that repair instead of guessing.

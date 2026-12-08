@@ -1,5 +1,5 @@
 // Implements onboarding.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { el } from "./detail.mjs";
 import { legacyDecisionFields } from "./legacy-decisions.mjs";
@@ -19,12 +19,15 @@ export function launcher({ api, session, started }) {
   const replaySetting = doc.querySelector("#live-replay-setting");
   const replayNotice = doc.querySelector("#live-replay-notice");
   const sourceOnlySetting = doc.querySelector("#source-only-setting");
+  const deferParitySetting = doc.querySelector("#defer-parity-setting");
   const loadLegacyDecisions = legacyDecisionFields(form, api, session);
   let catalog;
   let lastProject;
   let replayPreference = false;
   const creating = () => input("project").value === "__new__";
   const updateReplay = () => {
+    deferParitySetting.hidden = sourceOnlySetting.hidden || !input("sourceOnly").checked;
+    if (deferParitySetting.hidden) input("deferParity").checked = false;
     if (!sourceOnlySetting.hidden && input("sourceOnly").checked) {
       input("liveReplay").checked = false;
       input("liveReplay").disabled = true;
@@ -122,6 +125,7 @@ export function launcher({ api, session, started }) {
       const kind = catalog.projects.find(item => item.id === project)?.kind ?? input("kind").value;
       const modes = Object.fromEntries(modeKeys.map(key => [key, input(key).checked]));
       if (!sourceOnlySetting.hidden && input("sourceOnly").checked) modes.sourceOnly = true;
+      if (!deferParitySetting.hidden && input("deferParity").checked) modes.deferParity = true;
       if (!replaySetting.hidden) modes.liveReplay = input("liveReplay").checked;
       const operator = kind === "conversion" ? Object.fromEntries(["authMode", "sessionTimeoutPattern", "computeProfile", "embeddingModel", "keepaliveMinutes", "crawlPageLimit"]
         .map(key => [key, input(key).type === "number" ? input(key).valueAsNumber : input(key).value])) : undefined;

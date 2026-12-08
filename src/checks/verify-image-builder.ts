@@ -1,5 +1,5 @@
 // Implements verify image builder.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -62,7 +62,11 @@ sh -ec '
   fi
   cd ../web
   echo npm-installation > /work/stage
-  npm ci --offline --ignore-scripts --no-fund --no-audit
+  set --
+  if [ "$TF4_NPM_PROXY_CACHE" = "1" ]; then
+    set -- --registry=http://tf4-npm-proxy.transforge4.svc.cluster.local:4873/ --replace-registry-host=always
+  fi
+  npm ci --offline --ignore-scripts --no-fund --no-audit "$@"
   echo npm-dependency-tree > /work/stage
   npm ls --all --long --json > /work/npm.json
   cd ../backend
@@ -126,11 +130,14 @@ export async function buildVerifierImage(input: { candidateSha: string; targetDi
   const cluster = VerifyNamespace.candidate(target);
   const offlineCache = process.env.TF4_VERIFY_MAVEN_OFFLINE_CACHE;
   const npmCache = process.env.TF4_VERIFY_NPM_OFFLINE_CACHE;
+  const proxyCache = process.env.TF4_VERIFY_NPM_PROXY_CACHE === "1";
+  if (proxyCache && (!target || !npmCache)) throw new Error("The AKS npm proxy cache requires a configured offline cache and AKS verifier.");
   try {
     await cluster.create();
     if (!offlineCache) await cluster.allowEgressToMirror("candidate-build", new URL(mavenMirror));
     const build = await cluster.job("candidate-build", builderImage, builder, {
-      ...(offlineCache && { TF4_MAVEN_OFFLINE: "1" }), ...(input.runTests && { TF4_RUN_TESTS_SKIP: "false" }),
+      ...(offlineCache && { TF4_MAVEN_OFFLINE: "1" }), ...(proxyCache && { TF4_NPM_PROXY_CACHE: "1" }),
+      ...(input.runTests && { TF4_RUN_TESTS_SKIP: "false" }),
     });
     await cluster.exec(build, ["tar", "--extract", "--no-same-owner", "-C", "/work/source"], snapshot);
     if (offlineCache) await copyOfflineCache(cluster, build, offlineCache, "/work/.m2/repository");

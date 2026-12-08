@@ -1,0 +1,20 @@
+# Prepares the isolated worker's read-only, prepopulated npm cache mount.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apps/v1
+kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          env:
+            - {name: TF4_VERIFY_NPM_OFFLINE_CACHE, value: /tf4-cache/npm}
+            - {name: TF4_VERIFY_NPM_PROXY_CACHE, value: "1"}
+          volumeMounts:
+            - {name: npm-offline-cache, mountPath: /tf4-cache/npm/_cacache, subPath: _cacache, readOnly: true}
+      volumes:
+        - name: npm-offline-cache
+          persistentVolumeClaim:
+            claimName: tf4-npm-offline-cache
+            readOnly: true

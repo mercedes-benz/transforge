@@ -1,5 +1,5 @@
 // Implements operator.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { card, detail, el, fileUrl, format } from "./detail.mjs";
 
@@ -137,20 +137,21 @@ export function approvalForm(approve, version, allowed) {
     "Only approvers and administrators can approve assets.", "action-note"));
 }
 
-const actionLabels = { retry: "Retry", promote: "Promote", resume: "Resume" };
+const actionLabels = { retry: "Retry", promote: "Promote", resume: "Resume", "start-deferred-parity": "Start Parity" };
 const prerequisites = {
   retry: "Requires an eligible failed conversion checkpoint or a recorded parity failure and committed tuning change.",
   promote: "Requires a recorded candidate eligible for a new promotion attempt.",
   resume: "Requires a suspended workflow.",
+  "start-deferred-parity": "Requires a verified source-only checkpoint awaiting live parity.",
 };
 
 /** Run Action Controls. */
-export function runActionControls(summary, session, act, actions = Object.keys(actionLabels)) {
+export function runActionControls(summary, session, act, actions = ["retry", "promote", "resume"]) {
   return actions.map(action => {
     const label = actionLabels[action];
     const button = el("button", label);
     button.type = "button";
-    const authorized = action === "resume" ? (session.canLaunch ?? session.canApprove) : session.canApprove;
+    const authorized = ["resume", "start-deferred-parity"].includes(action) ? (session.canLaunch ?? session.canApprove) : session.canApprove;
     const allowed = authorized && summary.availableActions?.includes(action);
     button.disabled = !allowed;
     if (!allowed) button.title = authorized ? prerequisites[action] : "Your role cannot perform this action.";

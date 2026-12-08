@@ -1,5 +1,5 @@
 // Serves the Console UI and authenticated workflow APIs.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { createServer } from "node:http";
 import path from "node:path";
@@ -10,6 +10,7 @@ import { runQueueDepth } from "../esb/run-queue.ts";
 import { artifacts, containedFile, reportList, runDirectory, runId, runStatus } from "./artifacts.ts";
 import { canAct, consoleAuth } from "./auth.ts";
 import { currentLegacySession, legacyStatus } from "./legacy-session.ts";
+import { deferredParityWaiting, deferredPromotionWaiting } from "../engine/deferred-parity.ts";
 import { sourceOnlyWaiting } from "../engine/source-only.ts";
 import { localNfrDelegation } from "./nfr-contract.ts";
 import { loadConsoleVerifier } from "./verifier-config.ts";
@@ -132,6 +133,8 @@ export async function startConsole(env = process.env, listenPort?: number) {
             return other ? artifacts(other, false) : undefined;
           } });
         const availableActions = canAct(user, "launch") && state?.state === "PENDING" && summary.runStatus === sourceOnlyWaiting ? ["source-only"] :
+          canAct(user, "launch") && state?.state === "PENDING" && summary.runStatus === deferredParityWaiting ? ["start-deferred-parity"] :
+          canAct(user, "approve") && state?.state === "PENDING" && summary.runStatus === deferredPromotionWaiting ? ["promote"] :
           session?.state === "ready" && canAct(user, "launch") ? ["resume"] :
           state && canAct(user, state.state === "SUSPENDED" ? "launch" : "approve")
           ? await runtime.availableActions(id, root, state.state, summary.stateVersion).catch(() => []) : [];

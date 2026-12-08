@@ -1,12 +1,12 @@
 // Generates and validates incremental candidate slices from legacy source.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { cp, lstat, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { iterationDecision, repeatedFailures } from "../../modules/decision-rules/index.ts";
 import { AgentStepLimitExceeded, type Agent, type AgentBudget } from "../agents/agent.ts";
-import { renderPrompt } from "../agents/assets.ts";
+import { renderPrompt, renderPromptV2 } from "../agents/assets.ts";
 import type { BuildDiagnostic } from "../checks/build-diagnostics.ts";
 import { mavenCacheCatalog } from "../checks/maven-cache.ts";
 import { npmCacheCatalog } from "../checks/npm-cache.ts";
@@ -14,19 +14,25 @@ import type { ArchitectureContract } from "../project/architecture.ts";
 import { changedPaths, git, removeTree, writeJson } from "./fsutil.ts";
 import { applyGenerationBudget, generationBudgetFile, plannedGenerationBudget, remainingWavePatches, type generationBudgetSettings } from "./generation-budget.ts";
 import { readPlanV2, usePlanV2 } from "./legacy-plan-v2.ts";
+import { legacyPromptFragment, legacyRepairScope } from "./legacy-prompt-fragments.ts";
 import { reviseLegacySlices } from "./legacy-slice-revision.ts";
 import { reviseGenerationStepLimit } from "./legacy-step-revision.ts";
 import { copyCitedLegacyFiles, inspectDraft, publishSliceWorkspace, sliceCommitPaths, sparseSliceWorkspace } from "./legacy-slice-workspace.ts";
 import { readSliceCommit } from "./legacy-slice-receipt.ts";
 import { legacySlices, type SlicePlan } from "./legacy-slices.ts";
+import { appendCompileChecklist } from "./legacy-repair-prompt.ts";
 import { fileScopedRepair, type WaveProofRepair } from "./legacy-wave-repair.ts";
 import type { LockedNfrRules } from "./nfr-contract.ts";
 import type { readNfrRevision, resolveNfrRevision } from "./nfr-contract-revision.ts";
+import type { retainCandidate } from "./publish-target.ts";
 import type { Stage } from "./types.ts";
 const waveSize = 8;
 type Wave = { throughSlice: number; round: number; candidateSha: string; completedUnits: ReadonlySet<string> };
+type DraftStage = Pick<Stage, "run" | "assets"> & {
+  retainCandidate?: (step: string, sha: string) => ReturnType<typeof retainCandidate>;
+};
 /** Generates a candidate draft and validates each wave before publication. */
-export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, agent: Agent, runDir: string, plan: SlicePlan, rules: LockedNfrRules,
+export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDir: string, plan: SlicePlan, rules: LockedNfrRules,
   gate: (round: number, buildDir: string, canMutate: (action: string) => boolean) =>
     Promise<{ failures: string[]; patchable: boolean; allowParityPending?: boolean; candidateSha?: string }>,
   loop: { maxConvertIterations: number; stagnationWindow?: number }, budget: number, architecture?: ArchitectureContract,
@@ -43,9 +49,10 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
     await writeFile(path.join(input, "contract", "nfr-revision.json"), JSON.stringify(revision.packet));
   }
   const revisionInstructions = revision ?
-    "\nFollow /work/input/contract/nfr-revision.json for the revised rule and its playbook-owned interface." : "";
+    "\n" + await legacyPromptFragment("legacy-revision-v2", stage.assets) : "";
   async function turn(label: string, prompt: string, modelSlot: "primary" | "secondary", input?: string, id?: string,
     related?: ReadonlySet<string>, wavePatch: boolean | "compile-only" = false, focused = false, writable?: string[]) {
+    if (wavePatch === "compile-only") prompt = await appendCompileChecklist(prompt, stage.assets);
     const base = git(target, ["rev-parse", "HEAD"]);
     await mkdir(drafts, { recursive: true });
     const draft = await mkdtemp(path.join(drafts, `${label}-`));
@@ -54,12 +61,8 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
     if (context) await mkdir(context);
     const scope = related && await sparseSliceWorkspace(target, draft, related, wavePatch, fileScope);
     if (wavePatch && scope) {
-      prompt += "\nMounted candidate files: " + JSON.stringify([...scope.selected]) +
-        "\nRepair only diagnostics for this scope. Do not reconstruct missing existing files. " +
-        `Read only relevant lines and batch the edits; use at most ${wavePatch === "compile-only" || fileScope ?
-          "twelve requests and twelve tool calls" : "eight requests and eight tool calls"}.`;
-      if (fileScope) prompt += `\nWrite allowlist (all other output is rejected): ${JSON.stringify(writable)}. ` +
-        "Only these files are in /work/workspace. Other mounted candidate files are read-only under /work/input/candidate.";
+      prompt += await legacyRepairScope(stage.assets, [...scope.selected], wavePatch === "compile-only" || Boolean(fileScope),
+        fileScope ? writable : undefined);
     }
     if (!scope) for (const name of ["backend", "web"]) {
       const from = path.join(target, name);
@@ -121,16 +124,15 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
   const npmCache = process.env.TF4_VERIFY_NPM_OFFLINE_CACHE;
   const cachedNpm = npmCache ? await npmCacheCatalog(npmCache) : "";
   const npmInstructions = cachedNpm ?
-    "\nBefore changing npm dependencies, consult /work/input/contract/npm-catalog.txt and use only listed versions." : "";
+    "\n" + await legacyPromptFragment("legacy-npm-catalog", stage.assets) : "";
   async function dispatchPrompt(name: string, data: object = {}) {
-    const rendered = await renderPrompt(name, { ...data, cachedDependencies }, stage.assets);
+    const rendered = await renderPromptV2(name, { ...data, cachedDependencies }, stage.assets);
     if (!cachedDependencies || rendered.includes(cachedDependencies)) return rendered;
-    return rendered + "\n\n" + await renderPrompt("offline-dependencies", { cachedDependencies });
+    return rendered + "\n\n" + await renderPrompt("offline-dependencies", { cachedDependencies }, stage.assets);
   }
-  const planningPrompt = await renderPrompt("generate-slice", { cachedDependencies: "" }, stage.assets);
+  const planningPrompt = await renderPromptV2("generate-slice", { cachedDependencies: "" }, stage.assets);
   const prompt = cachedDependencies ? planningPrompt +
-    "\n\nKeep existing Maven dependencies when possible. Before adding or changing any Maven coordinate or version, " +
-    "consult /work/input/contract/maven-catalog.txt and use only listed entries. Read only relevant lines." : planningPrompt;
+    "\n\n" + await legacyPromptFragment("legacy-maven-plan", stage.assets) : planningPrompt;
   const original = await legacySlices(runDir, plan, rules, architecture, planningPrompt, budget);
   const ledger = path.join(runDir, "inventory", "generation-slices");
   const describe = ({ id, estimatedRawTokens, input }: typeof original[number]) => ({
@@ -162,7 +164,7 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
   const manifest = slices.map(describe);
   await writeJson(path.join(ledger, "progress-plan.json"), { slices: slices.length,
     ...(checkpoint && { waves: Math.ceil(slices.length / waveSize) }) });
-  const revisedPrompt = prompt + "\n\nAim for at most seven requests. Batch related source writes; do not reread instructions or files already inspected.";
+  const revisedPrompt = prompt + "\n\n" + await legacyPromptFragment("legacy-generation-batching-v2", stage.assets);
   const completedUnits = new Set<string>();
   const unitDeps = new Map(plan.units.map(unit => [unit.id, unit.dependsOn]));
   const filesByUnit = new Map<string, Set<string>>();
@@ -221,6 +223,7 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
         const { failures, implicated, compilation, proofRepairs, retryWindow, extraPatches } = await stage.run(`enterprise:wave:${throughSlice}:verify:${round}`, async () => {
           await revision?.provision();
           const candidateSha = git(target, ["rev-parse", "HEAD"]);
+          const frozenCandidate = await stage.retainCandidate?.(`wave-${throughSlice}-verify-${round}`, candidateSha);
           const receipt = path.join(ledger, "waves", `${throughSlice}-${round}.json`);
           const prior = round === lastRound ? await readFile(receipt, "utf8").then(JSON.parse, error => {
             if (error.code !== "ENOENT") throw error;
@@ -229,7 +232,7 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
           const retryWindow = prior?.candidateSha === candidateSha && prior.failures?.length > 0 && loop.maxConvertIterations > 1;
           const extraPatches = verdict.failures.length && !retryWindow && !extended && round === lastRound && increasedAllowance && recordedPlan ?
             await remainingWavePatches(runDir, increasedAllowance, recordedPlan.projectedRawTokens - recordedPlan.spent) : 0;
-          await writeJson(receipt, { throughSlice, round, candidateSha, ...verdict, retryWindow, extraPatches });
+          await writeJson(receipt, { throughSlice, round, candidateSha, ...verdict, retryWindow, extraPatches, frozenCandidate });
           return { ...verdict, retryWindow, extraPatches };
         });
         if (!failures.length) break;
@@ -242,8 +245,7 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
           await revision?.provision();
           const label = `enterprise-wave-${throughSlice}-patch-${round}`;
           if (compilation?.length) return turn(label + "-compile-only",
-            "Fix compilation without changing behavior. Address only these compiler diagnostics:\n" +
-              JSON.stringify(compilation.map(row => row.message)),
+            await legacyPromptFragment("legacy-compile-repair", stage.assets, JSON.stringify(compilation.map(row => row.message))),
             "secondary", undefined, undefined, new Set(compilation.map(row => row.file)), "compile-only");
           const input = await mkdtemp(path.join(runDir, `${label}-`));
           await mkdir(path.join(input, "contract"));
@@ -253,12 +255,11 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
           if (cachedNpm) await writeFile(path.join(input, "contract", "npm-catalog.txt"), cachedNpm);
           const writable = await fileScopedRepair(path.join(ledger, "waves"), throughSlice, round, repair);
           const detail = JSON.stringify([...new Set(repair.failures)].slice(0, 36).map(failure => failure.slice(0, writable ? 2400 : 800)));
-          const patchPrompt = await renderPrompt("patch-from-parity-diff", {
-            failures: detail, rules: "Preserve the existing architecture and locked requirements." +
-              (repair.family ? ` Repair only the ${repair.family} diagnostics in this packet.` : ""), cachedDependencies: "",
+          const patchPrompt = await renderPromptV2("patch-from-parity-diff", {
+            failures: detail, rules: await legacyPromptFragment("legacy-wave-repair-rules-v2", stage.assets, repair.family), cachedDependencies: "",
           }, stage.assets);
           return turn(label + (writable ? "-file-scoped" : ""), patchPrompt + revisionInstructions + npmInstructions + (cachedDependencies && !writable ?
-            "\nBefore changing Maven coordinates, consult only relevant lines of /work/input/contract/maven-catalog.txt." : ""),
+            "\n" + await legacyPromptFragment("legacy-maven-repair", stage.assets) : ""),
           "secondary", input, undefined, new Set([...writable ?? [], ...repair.implicated]), true, !!repair.family, writable);
         });
       }
@@ -269,7 +270,8 @@ export async function generateLegacyDraft(stage: Pick<Stage, "run" | "assets">, 
     const canMutate = review ? await review(round) : () => false;
     const verdict = await stage.run(`enterprise:verify:${round}`, async () => {
       await revision?.provision();
-      return gate(round, target, canMutate);
+      const frozenCandidate = stage.retainCandidate && await stage.retainCandidate(`verify-${round}`, git(target, ["rev-parse", "HEAD"]));
+      return { ...await gate(round, target, canMutate), ...(frozenCandidate && { frozenCandidate }) };
     });
     repeated = repeatedFailures(verdict.failures, repeated);
     const next = await iterationDecision({ iteration: round + 1, passed: !verdict.failures.length,

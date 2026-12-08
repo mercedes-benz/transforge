@@ -1,6 +1,8 @@
 <!-- Explains how to report security issues privately. -->
-<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
-It is the goal of Mercedes-Benz to offer its customers the best and most secure products such as connected cars and other services. Mercedes-Benz values the work of security researchers and whitehat hackers who spend time and effort helping us to achieve this goal.
+## Reporting a Vulnerability
 
-For further Information please visit our [Vulnerability Reporting Policy](https://www.mercedes-benz.com/en/whitehat/).
+If you discover a security vulnerability within this project, please report it through our [Vulnerability Reporting Policy](https://www.mercedes-benz.com/en/whitehat/).
+
+We ask that you do not publicly disclose the issue until we have had a chance to address it.

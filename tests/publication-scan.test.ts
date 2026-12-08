@@ -1,5 +1,5 @@
 // Checks publication files for organization and deployment references.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,17 +15,15 @@ const exampleIds = new Set([
   "05a29f94-c0ed-11e2-94be-8c13b969e334", "8d6c993e-c2cc-11de-8d13-0010c6dffd0f",
   "67a71486-1a54-468f-ac3e-7091a9a79584", "00000000-0000-4000-8000-000000005089",
 ].map(value => value.replaceAll("-", "")));
-const holder = /^(?:\s*(?:\/\/|#|--|\/\*|\*|<!--|\{\{!))?\s*SPDX-FileCopyrightText: Mercede[s]-Benz Research and Development India Private Limited\s*(?:-->|\*\/|\}\})?\s*$/;
-const reuseHolder = /^SPDX-FileCopyrightText = "Mercede[s]-Benz Research and Development India Private Limited"$/;
+const holder = /^(?:\s*(?:\/\/|#|--|\/\*|\*|<!--|\{\{!))?\s*SPDX-FileCopyrightText: Copyright \(c\) 2026 Mercede[s]-Benz Group AG\s*(?:-->|\*\/|\}\})?\s*$/;
+const reuseHolder = /^SPDX-FileCopyrightText = "Copyright \(c\) 2026 Mercede[s]-Benz Group AG"$/;
 const organization = "Mercede" + "s-Benz";
 const githubOrg = "https://github.com/" + organization.toLowerCase();
 const disclosureLink = "[Vulnerability Reporting Policy](https://www." + organization.toLowerCase() + ".com/en/whitehat/)";
-const disclosureIntroduction = `It is the goal of ${organization} to offer its customers the best and most secure products such as connected cars and other services. ${organization} values the work of security researchers and whitehat hackers who spend time and effort helping us to achieve this goal.`;
 const conductLink = `[Code of Conduct](${githubOrg}/.github/blob/main/CODE_OF_CONDUCT.md)`;
 const issueLink = `[issue](${githubOrg}/transforge/issues)`;
 const provider = `Provider: ${organization} Research and Development India Private Limited.`;
 const institutionalLines: Record<string, readonly string[]> = {
-  "SECURITY.md": [disclosureIntroduction],
   "README.md": [`See the ${conductLink}.`, provider],
   "CODE_OF_CONDUCT.md": [`The central ${conductLink}`],
   "CONTRIBUTING.md": [`Open an ${issueLink} for a defect,`],

@@ -1,5 +1,5 @@
 // Implements crossplane.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { Agent, AgentResult, AgentTurn, TurnLimits } from "./agent.ts";
-import type { ReceiptAsset } from "./assets.ts";
+import { withStructuredSkills, type ReceiptAsset } from "./assets.ts";
 import { publishAssets, removeMountedPrompt, type AssetProjection } from "./mount-assets.ts";
 import { collectWorkspace, stageWorkspace } from "./workspace-transfer.ts";
 
@@ -21,7 +21,16 @@ export const agentRunApi = "tf4.transforge.io/v1alpha1";
 /** Defines agent Namespace. */
 export const agentNamespace = () => process.env.TF4_AGENT_NAMESPACE ?? "tf4";
 const ephemeral = () => process.env.TF4_AGENT_WORKSPACE === "ephemeral";
-const kubectlContext = () => ephemeral() ? [] : ["--context", kubeContext];
+/** Uses the in-cluster kubeconfig for AKS and the explicit kind context otherwise. */
+export const kubectlContext = () => ephemeral() ? [] : ["--context", kubeContext];
+
+/** Resolves the explicitly configured AKS image without falling back to a local image. */
+export function aksAgentImage(image: string, env = process.env) {
+  const local = /^tf4\/agent-([a-z0-9-]+):\d+\.\d+\.\d+$/.exec(image);
+  const configured = local ? env[`TF4_AKS_IMAGE_${local[1]!.replaceAll("-", "_").toUpperCase()}`] : image;
+  if (!configured || !/^[a-z0-9]{5,50}\.azurecr\.io\/transforge4\/agent-[a-z0-9-]+@sha256:[a-f0-9]{64}$/.test(configured)) return;
+  return configured;
+}
 const agentUid = 10001;
 
 /** Describes crossplane Options. */
@@ -75,15 +84,21 @@ export const kubectl = async (args: string[], input?: string) => {
 /** The engine only ever creates an AgentRun; Crossplane renders the Job, so no process or Job is started here. */
 export function agentRunManifest(options: { name: string; namespace: string; runtime: string; image: string; runDir: string; timeoutSeconds: number; rawTokenBudget: number; secretName?: string; controllerMode?: "scripted" | "stagehand"; vnc?: boolean; env: Record<string, string>; assets?: AssetProjection }) {
   const stagehand = options.runtime === "controller-browser" && options.controllerMode === "stagehand";
+  const vnc = options.vnc && (stagehand || options.runtime === "legacy-browser");
+  const localVnc = "tf4/agent-vnc:0.1.0";
+  const pinned = ephemeral() && !!process.env.TF4_AGENT_COMPOSITION;
+  const image = pinned ? aksAgentImage(options.image) : options.image;
+  const vncImage = vnc ? (pinned ? aksAgentImage(localVnc) : localVnc) : undefined;
+  if (!image || (vnc && !vncImage)) throw new Error("An AKS AgentRun requires pinned agent and display images.");
   const credentials = ["embedding", "signin-vision"].includes(options.runtime) ? { secretName: "tf4-llm" }
     : options.runtime === "claude-code" ? { secretName: "tf4-claude" }
     : options.runtime === "codex" || stagehand ? { secretName: options.secretName ?? "tf4-llm" } : {};
   return { apiVersion: agentRunApi, kind: "AgentRun", metadata: { name: options.name, namespace: options.namespace },
-    spec: { runtime: options.runtime, image: options.image, runDir: options.runDir, timeoutSeconds: options.timeoutSeconds, rawTokenBudget: options.rawTokenBudget,
-    ...(ephemeral() && { crossplane: { compositionRef: { name: "agentrun-aks-workspace" } } }),
-    ...credentials, ...(stagehand ? { stagehandTargetImage: options.image,
-      ...(options.vnc ? { stagehandVncTargetImage: options.image } : {}) } : {}),
-    ...(options.vnc && (stagehand || options.runtime === "legacy-browser") ? { vncImage: "tf4/agent-vnc:0.1.0" } : {}),
+    spec: { runtime: options.runtime, image, runDir: options.runDir, timeoutSeconds: options.timeoutSeconds, rawTokenBudget: options.rawTokenBudget,
+    ...(ephemeral() && { crossplane: { compositionRef: { name: process.env.TF4_AGENT_COMPOSITION ?? "agentrun-aks-workspace" } } }),
+    ...credentials, ...(stagehand ? { stagehandTargetImage: image,
+      ...(options.vnc ? { stagehandVncTargetImage: image } : {}) } : {}),
+    ...(vncImage ? { vncImage } : {}),
       ...(options.assets ? { assetConfigMap: options.assets.name, assetItems: options.assets.items, assetOptional: false } : {}), env: options.env } };
 }
 
@@ -161,14 +176,15 @@ export class CrossplaneRunner {
     const timeoutSeconds = spec.timeoutSeconds ?? this.options.timeoutSeconds ?? 3600;
     writeFileSync(path.join(turnDir, "input/task.json"), JSON.stringify({ label: spec.label, prompt: "prompt.md",
       budgets: { perTurnRawTokens: spec.budget, perTurnUncachedTokens: spec.uncachedBudget }, ...spec.task }, null, 2));
-    writeFileSync(path.join(turnDir, "input/prompt.md"), spec.prompt);
+    const prompt = spec.runtime === "codex" ? withStructuredSkills(spec.prompt, this.options.assets) : spec.prompt;
+    writeFileSync(path.join(turnDir, "input/prompt.md"), prompt);
     writeFileSync(path.join(turnDir, "input/env.json"), JSON.stringify(spec.env ?? {}));
     if (this.options.fakeScript) writeFileSync(path.join(turnDir, "input/fake-script.mjs"), this.options.fakeScript);
     for (const [name, source] of Object.entries(spec.copies ?? {})) cpSync(source, path.join(turnDir, "input", name), { recursive: true, filter: file =>
       !/(^|\/)(\.git|node_modules)$/.test(file) && (name !== "build" || !/(^|\/)salvaged$/.test(file)) });
     const name = agentRunName(path.basename(runDir), number);
     const namespace = this.options.namespace ?? agentNamespace();
-    const assets = this.options.assets ? await publishAssets(this.control, runDir, name, namespace, this.options.assets, spec.prompt) : undefined;
+    const assets = this.options.assets ? await publishAssets(this.control, runDir, name, namespace, this.options.assets, prompt) : undefined;
     const manifest = agentRunManifest({ name, namespace, runtime: spec.runtime, image, runDir: path.relative(runsRoot, turnDir), timeoutSeconds,
       rawTokenBudget: Math.max(1, spec.budget), secretName: this.options.secretName, controllerMode: spec.controllerMode, vnc: spec.vnc, env: {}, assets });
     await this.control(["apply", "-f", "-"], JSON.stringify(manifest));

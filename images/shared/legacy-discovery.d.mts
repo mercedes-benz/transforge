@@ -1,5 +1,5 @@
 // Declares types for legacy discovery.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 type Page = {
   evaluate(callback: unknown, input: { address: string; origin: string }): Promise<{ authRequired?: boolean; html?: string }>;

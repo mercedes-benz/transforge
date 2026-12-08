@@ -1,5 +1,5 @@
 # Configures xrd.
-# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 # SPDX-License-Identifier: EPL-2.0
 # Crossplane v2: a namespaced composite resource (no claim needed); users create AgentRun directly in namespace tf4.
 apiVersion: apiextensions.crossplane.io/v2

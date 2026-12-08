@@ -1,5 +1,5 @@
 // Implements verify deployment producer.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { writeJson } from "../engine/fsutil.ts";
 import type { DeployVerifier } from "./legacy-deployment.ts";
+import { collectLiveNfr } from "./live-nfr-probes.ts";
 import { pinnedImage, replayDeadlineSeconds, runningVerifierImage, VerifyNamespace } from "./verify-kind.ts";
 import { aksVerifier, candidateRepository } from "./verify-registry.ts";
 import { candidateConnected, freezePostgres, observePostgres, postgresEnv, postgresJob, postgresScript, preparePostgres } from "./verify-postgres.ts";
@@ -49,14 +50,18 @@ async function migrations(root: string, revision: string) {
 }
 
 /** Returns configured Verify Deployment. */
-export function configuredVerifyDeployment(runsRoot: string, config?: Settings): DeployVerifier | undefined {
+export function configuredVerifyDeployment(runsRoot: string, config?: Settings & { browser?: string }): DeployVerifier | undefined {
   const env = config ? { postgres: config.postgres, flyway: config.flyway } :
     { postgres: process.env.TF4_VERIFY_POSTGRES_IMAGE, flyway: process.env.TF4_VERIFY_FLYWAY_IMAGE };
   if (Object.values(env).every(value => value === undefined)) return;
   const settings = settingsSchema.parse(env);
-  return async candidate => {
+  return async (candidate, plan) => {
     const root = path.join(runsRoot, runId.parse(candidate.runId));
-    const results = await produceDeployment(candidate, path.join(root, "target"), settings);
+    const browser = config?.browser ?? process.env.TF4_VERIFY_BROWSER_IMAGE;
+    let nfr: Awaited<ReturnType<typeof collectLiveNfr>> | undefined;
+    const deployment = await produceDeployment(candidate, path.join(root, "target"), settings, plan && browser ?
+      async resource => { nfr = await collectLiveNfr(candidate, plan, browser, resource).catch(() => undefined); } : undefined);
+    const results = { ...deployment, ...(nfr && { nfr }) };
     await writeJson(path.join(root, "receipts", "deployment", `${candidate.candidateSha}.json`), results);
     return results;
   };

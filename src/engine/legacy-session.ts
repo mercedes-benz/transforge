@@ -1,11 +1,11 @@
 // Implements legacy session.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { agentRunManifest, agentRunName, kubectl } from "../agents/crossplane.ts";
+import { agentNamespace, agentRunManifest, agentRunName, kubectl } from "../agents/crossplane.ts";
 import { currentLegacySession } from "../console/legacy-session.ts";
 import type { Project } from "../project/schema.ts";
 import type { ParityScreen } from "../project/parity-schema.ts";
@@ -42,7 +42,7 @@ async function startLegacySession(runsRoot: string, runDir: string, project: Leg
     readOnlyPaths: project.parityReadOnlyPaths ?? [],
   }));
   const name = agentRunName(path.basename(runDir), number);
-  const claim = agentRunManifest({ name, namespace: "tf4", runtime: "legacy-browser", image: "tf4/agent-controller-browser:0.1.0",
+  const claim = agentRunManifest({ name, namespace: agentNamespace(), runtime: "legacy-browser", image: "tf4/agent-controller-browser:0.1.0",
     runDir: path.relative(runsRoot, directory), timeoutSeconds: jobTimeout, rawTokenBudget: 1, env: {}, vnc: true });
   await control(["apply", "-f", "-", "--request-timeout=10s"], JSON.stringify(claim));
   return { name, turn, launchedAt: Date.now() };
@@ -50,7 +50,7 @@ async function startLegacySession(runsRoot: string, runDir: string, project: Leg
 
 async function waitForBrowserAuth(runDir: string, browser: LegacyBrowser, control: typeof kubectl) {
   for (;;) {
-    const raw = await control(["-n", "tf4", "get", "job", `${browser.name}-job`, "--ignore-not-found",
+    const raw = await control(["-n", agentNamespace(), "get", "job", `${browser.name}-job`, "--ignore-not-found",
       "-o", "json", "--request-timeout=5s"]).catch(() => undefined);
     if (raw !== undefined) {
       const job = raw.trim() ? browserJob.parse(JSON.parse(raw)) : undefined;
@@ -85,7 +85,7 @@ export async function awaitInitialLegacySignIn(stage: Pick<Stage, "run">, runsRo
     if (stopped) await waiting(attempt);
     const browser = await stage.run(`legacy:browser-${attempt}`, async () => {
       const replace: typeof kubectl = (args, input) => retryBrowserControl(control, args, input);
-      if (stopped) await replace(["-n", "tf4", "delete", "agentrun", stopped.name, "--ignore-not-found", "--wait=false", "--request-timeout=10s"]);
+      if (stopped) await replace(["-n", agentNamespace(), "delete", "agentrun", stopped.name, "--ignore-not-found", "--wait=false", "--request-timeout=10s"]);
       return startLegacySession(runsRoot, runDir, project, options, attempt, stopped ? replace : control);
     });
     onBrowser(browser.name);
@@ -102,7 +102,7 @@ export async function awaitInitialLegacySignIn(stage: Pick<Stage, "run">, runsRo
 export async function waitForLegacySignIn(runDir: string, name: string) {
   const deadline = Date.now() + 7_320_000;
   while (Date.now() < deadline) {
-    const phase = await kubectl(["-n", "tf4", "get", "agentrun", name, "-o", "jsonpath={.status.phase}"]);
+    const phase = await kubectl(["-n", agentNamespace(), "get", "agentrun", name, "-o", "jsonpath={.status.phase}"]);
     if (["Failed", "Succeeded"].includes(phase.trim())) throw new Error("The legacy browser session expired.");
     if ((await currentLegacySession(runDir))?.state === "active") return true;
     await delay(2000);
@@ -130,12 +130,12 @@ export type ReplayRequest = ParityScreen |
 /** Request Legacy. */
 export async function requestLegacy(name: string, operation: "capture" | "discover" | "finish" | "replay-capture" | "attest-sign-in" | "signin-snapshot",
   input?: ReplayRequest | { selectors: string[]; paths: string[]; pageLimit?: number }) {
-  const pod = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).parse((await kubectl(["-n", "tf4", "get", "pods",
+  const pod = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).parse((await kubectl(["-n", agentNamespace(), "get", "pods",
     "-l", `batch.kubernetes.io/job-name=${name}-job,tf4.transforge.io/runtime=legacy-browser`,
     "--field-selector=status.phase=Running", "-o", "jsonpath={.items[0].metadata.name}"])).trim());
   try {
     for (let attempt = 0; ; attempt++) {
-      const stdout = await kubectl(["-n", "tf4", "exec", "-i", pod, "-c", "agent", "--",
+      const stdout = await kubectl(["-n", agentNamespace(), "exec", "-i", pod, "-c", "agent", "--",
         "node", "--input-type=module", "-e", controllerRequest, operation], JSON.stringify(input ?? {}));
       const result = z.object({ status: z.number(), evidence: z.unknown() }).parse(JSON.parse(stdout));
       if ((operation !== "replay-capture" && operation !== "attest-sign-in") || result.status !== 429 || attempt === 11) return result;
@@ -150,9 +150,9 @@ export async function requestLegacy(name: string, operation: "capture" | "discov
 export async function stopLegacySession(name: string) {
   try {
     if ((await requestLegacy(name, "finish")).status === 204)
-      await kubectl(["-n", "tf4", "wait", "--for=condition=Complete", `job/${name}-job`, "--timeout=15s"]);
+      await kubectl(["-n", agentNamespace(), "wait", "--for=condition=Complete", `job/${name}-job`, "--timeout=15s"]);
   } catch { /* cleanup is still required if the browser did not exit cleanly */ }
-  await kubectl(["-n", "tf4", "delete", "agentrun", name, "--ignore-not-found", "--wait=false"]);
+  await kubectl(["-n", agentNamespace(), "delete", "agentrun", name, "--ignore-not-found", "--wait=false"]);
 }
 
 /** Returns watch Legacy Alerts. */

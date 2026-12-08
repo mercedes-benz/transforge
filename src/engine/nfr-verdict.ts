@@ -1,5 +1,5 @@
 // Implements nfr verdict.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { nfrRequirementDecision } from "../../modules/decision-rules/index.ts";
 import type { LockedNfrRules } from "./nfr-contract.ts";

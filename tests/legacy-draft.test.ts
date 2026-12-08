@@ -1,5 +1,5 @@
 // Tests legacy draft.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -157,7 +157,13 @@ test("enterprise draft consumes frozen units in order and hands isolated failure
     await writeFile(path.join(backend, "fixture.txt"), String(index));
     return "fixture";
   });
-  const verdict = await generateLegacyDraft(stage, agent, run, plan, [], async (round, buildDir) => {
+  const retained: { step: string; sha: string; ref: string }[] = [];
+  const verdict = await generateLegacyDraft({ ...stage, async retainCandidate(step, sha) {
+    const receipt = { sha, ref: `refs/heads/tf4/fixture-candidates/${step}` };
+    retained.push({ ...receipt, step });
+    return receipt;
+  } }, agent, run, plan, [], async (round, buildDir) => {
+    assert.equal(retained.at(-1)?.step, `verify-${round}`);
     assert.equal(await readFile(path.join(target, "backend/fixture.txt"), "utf8"), String(round + 1));
     assert.equal(await readFile(path.join(buildDir, "backend/fixture.txt"), "utf8"), String(round + 1));
     return round === 0 ? { failures: ["Forbidden resolved dependencies: legacy."], patchable: true } : { failures: [], patchable: false };
@@ -165,10 +171,14 @@ test("enterprise draft consumes frozen units in order and hands isolated failure
     assert.equal(wave.throughSlice, 1);
     assert.deepEqual([...wave.completedUnits], [units[0]!.id]);
     assert.equal(wave.candidateSha, git(target, ["rev-parse", "HEAD"]));
+    assert.equal(retained.at(-1)?.sha, wave.candidateSha);
+    assert.equal(retained.at(-1)?.step, `wave-1-verify-${wave.round}`);
     return { failures: wave.round === 0 ? ["Wave build failed."] : [],
       implicated: ["backend/src/Item.java", "backend/fixture.txt"] };
   }, { rules: [rule], packet, provision: async () => { provisioned = true; } });
   assert.deepEqual(verdict.failures, []);
+  const waveReceipt = JSON.parse(await readFile(path.join(run, "inventory/generation-slices/waves/1-0.json"), "utf8"));
+  assert.deepEqual(waveReceipt.frozenCandidate, { sha: retained[0]?.sha, ref: retained[0]?.ref });
   assert.equal(agent.turns.length, 3);
   assert.equal(new Set(agent.turns.map(turn => turn.cwd)).size, 3);
   assert.equal(await readFile(path.join(agent.turns[0]!.cwd, "backend/fixture.txt"), "utf8"), "0");

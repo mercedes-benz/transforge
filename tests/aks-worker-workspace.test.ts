@@ -1,12 +1,12 @@
 // Exercises workspace tar transport through the normal AgentRun worker runner.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { CrossplaneRunner } from "../src/agents/crossplane.ts";
+import { agentRunManifest, CrossplaneRunner } from "../src/agents/crossplane.ts";
 import { tempDir } from "./helpers.ts";
 
 test("an ephemeral AgentRun executes a staged POSIX file and syncs edits and deletions", async context => {
@@ -40,4 +40,25 @@ test("an ephemeral AgentRun executes a staged POSIX file and syncs edits and del
   assert.equal(readFileSync(path.join(workspace, "added.txt"), "utf8"), "output");
   assert.equal(readFileSync(path.join(workspace, ".git", "sentinel"), "utf8"), "keep");
   assert.equal(existsSync(path.join(workspace, "removed.txt")), false);
+});
+
+test("isolated AKS browser runs use pinned controller and VNC images without LLM credentials", context => {
+  const prefix = "registry.azurecr.io/transforge4/agent-";
+  const browser = prefix + "controller-browser@sha256:" + "a".repeat(64);
+  const vnc = prefix + "vnc@sha256:" + "b".repeat(64);
+  const original = process.env;
+  process.env = { ...original, TF4_AGENT_WORKSPACE: "ephemeral", TF4_AGENT_COMPOSITION: "isolated-workspace",
+    TF4_AKS_IMAGE_CONTROLLER_BROWSER: browser };
+  delete process.env.TF4_AKS_IMAGE_VNC;
+  context.after(() => { process.env = original; });
+  const create = () => agentRunManifest({ name: "fixture", namespace: "transforge4", runtime: "legacy-browser",
+    image: "tf4/agent-controller-browser:0.1.0", runDir: "fixture/agent/001", timeoutSeconds: 60,
+    rawTokenBudget: 1, vnc: true, env: {} });
+  assert.throws(create, /requires pinned agent and display images/);
+  process.env.TF4_AKS_IMAGE_VNC = vnc;
+  const { spec } = create();
+  assert.equal(spec.image, browser);
+  assert.equal(spec.vncImage, vnc);
+  assert.deepEqual(spec.crossplane, { compositionRef: { name: "isolated-workspace" } });
+  assert.equal(spec.secretName, undefined);
 });

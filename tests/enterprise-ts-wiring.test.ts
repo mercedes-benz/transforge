@@ -1,5 +1,5 @@
 // Tests enterprise wiring obligations and verdicts.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -163,6 +163,15 @@ interface CatalogRepository extends JpaRepository<Object, Long> {}
   const missing = await recordLegacyGateVerdict(root, contract, 2, 2, {}, [], rules, [],
     { passed: false, failures: ["Maven dependency tree failed."] });
   assert.ok(missing.failures.includes("NFR report-engine / library ban: source or resolved dependency scan was incomplete."));
+  assert.equal((await verdict()).allow, false);
+  const liveRules = [{ id: "encoding", mode: "provide" as const, spec: "Encoding adapter",
+    banLegacyLibs: [], verifier: "shift-jis-adapter" as const }];
+  const withObservation = (passed: boolean) => recordLegacyGateVerdict(root, contract, 2, 2, {}, [], liveRules, [],
+    undefined, undefined, undefined, undefined,
+    { passed: true, patchable: false, failures: [], nfrFunctional: { "shift-jis-adapter": passed } });
+  const evidenceFailure = "NFR encoding / functional evidence: no passing independent shift-jis-adapter observation.";
+  assert.ok((await withObservation(false)).failures.includes(evidenceFailure));
+  assert.ok(!(await withObservation(true)).failures.includes(evidenceFailure));
   assert.equal((await verdict()).allow, false);
 });
 

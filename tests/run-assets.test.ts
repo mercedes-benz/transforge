@@ -1,5 +1,5 @@
 // Tests run assets.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { loadTwinPlaybook } from "../modules/twin-browser-api/playbook.ts";
 import { recordRunAssets, runAssetReceipt } from "../src/agents/asset-receipt.ts";
-import { agentDefinitions, readRunAssets, renderPrompt } from "../src/agents/assets.ts";
+import { agentDefinitions, readRunAssets, renderPrompt, validatePlaybookSkill, withStructuredSkills } from "../src/agents/assets.ts";
 import { projectedAssets } from "../src/agents/mount-assets.ts";
 import { convertPrompt, salvagePrompt } from "../src/engine/prompts.ts";
 import { loadTwinProject, twinPrompt } from "../src/engine/twin-generation.ts";
@@ -36,6 +36,26 @@ test("versioned salvage and convert prompts match the pre-migration bytes", asyn
   assert.equal(await renderPrompt("documentation", { outcomes: '{"check":"<exact>"}' }),
     'Summarize these verified outcomes in one paragraph. Do not add any claims about unmeasured parity.\n{"check":"<exact>"}');
   await assert.rejects(renderPrompt("documentation", {}), /not defined/);
+});
+
+test("only the selecting playbook adds the Java migration skill", async () => {
+  const repo = process.cwd();
+  const java = await readRunAssets(repo, path.resolve("playbooks/java-struts-to-spring-react.yaml"), "codex");
+  const skill = java.find(item => item.path === "skills/java-migration.md");
+  assert.ok(skill);
+  assert.match(skill.contents, /^---\nname: java-migration\ndescription: .+\ntrigger: .+\n---/);
+  assert.ok(projectedAssets("java-test", "turn", java, "prompt").items.some(item => item.path === skill.path));
+  assert.match(withStructuredSkills("turn", java), /# Java migration[\s\S]*\n\nturn$/);
+  for (const id of ["source-fidelity-v2", "java-migration", "dependency-pinning", "api-wiring", "verification-evidence", "escalation"]) {
+    const entry = java.find(item => item.path === `skills/${id}.md`);
+    assert.ok(entry, id);
+    validatePlaybookSkill(entry.contents, id);
+  }
+  assert.throws(() => validatePlaybookSkill(skill.contents, "different-id"), /metadata must match/);
+  assert.throws(() => validatePlaybookSkill(skill.contents.replace("Example:", "Note:"), "java-migration"), /Stop when unsure/);
+  const other = await readRunAssets(repo, playbookFile, "codex");
+  assert.ok(!other.some(item => item.path === skill.path));
+  assert.equal(withStructuredSkills("turn", other), "turn");
 });
 
 test("the Postgres receipt preserves exact bytes and supplies one shared asset map per run", async () => {

@@ -1,20 +1,21 @@
 // Prepares run repositories and validates conversion mode prerequisites.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { resolveProject } from "../project/resolve.ts";
+import type { Project } from "../project/schema.ts";
 import { gitAsync, removeTree } from "./fsutil.ts";
 import { remoteTarget } from "./publish-target.ts";
+import { cloneSource } from "./source-bundle.ts";
 import type { RunArgs } from "./types.ts";
 
 /** Prepares the frozen source and target checkout. */
-export async function prepare(runDir: string, sourceRepo: string, commit: string, targetRepo: string, branch: string, preserveSession: boolean) {
+export async function prepare(runDir: string, source: Project["source"], targetRepo: string, branch: string, preserveSession: boolean) {
   if (preserveSession) await Promise.all(["source", "target"].map(dir => removeTree(path.join(runDir, dir))));
   else await removeTree(runDir);
   await mkdir(runDir, { recursive: true });
-  await gitAsync(runDir, ["-c", "http.followRedirects=false", "clone", "--quiet", "--no-checkout", "--", sourceRepo, "source"]);
-  await gitAsync(path.join(runDir, "source"), ["checkout", "--quiet", commit]);
+  await cloneSource(runDir, source);
   const remote = remoteTarget(targetRepo);
   if (remote) await gitAsync(runDir, ["init", "--quiet", "-b", branch, "target"]);
   else {
@@ -40,6 +41,9 @@ export function runMode(resolved: ReturnType<typeof resolveProject>, options: Ru
   const remote = remoteTarget(resolved.project.target.repo);
   const nfr = resolved.playbook.spec?.nfrSchema;
   const sourceOnly = options?.modes.sourceOnly && resolved.project.sourceOnly;
+  if (options?.modes.deferParity && (!sourceOnly || !interactive || !resolved.project.sessionReadySelector ||
+      options.operator?.authMode !== "interactive-novnc" || !resolved.project.parityReadOnlyPaths?.length))
+    throw new Error("Convert now, parity later requires source-only and an interactive parity configuration.");
   if (options?.modes.sourceOnly && (!sourceOnly || !remote || !nfr || !resolved.playbook.tracks ||
       !options.operator || !options.modes.strictTwinParity || !options.modes.sameLookAndFeel ||
       !options.modes.salvageAndDomainGraph || options.modes.liveReplay))

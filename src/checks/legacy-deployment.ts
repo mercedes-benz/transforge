@@ -1,9 +1,10 @@
 // Implements legacy deployment.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
-import { verifiedRuntimeReceipt, type CandidateBinding } from "./legacy-evidence.ts";
+import { verifiedRuntimeReceipt, type CandidateBinding, type RuntimeReceipt } from "./legacy-evidence.ts";
 import type { SeedSummary } from "./legacy-seed-export.ts";
+import { verifiedNfrFunctional, type LiveNfrPlan } from "./live-nfr-plan.ts";
 import { observedSchema, torqueSchemaMatches, type legacyTorqueSchema } from "./legacy-torque-schema.ts";
 
 const name = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
@@ -26,19 +27,24 @@ const checks = z.strictObject({
   fixtureSchemaReferences: z.array(z.string()).length(0),
   candidateSeed: z.array(row).min(1).max(10_000),
   observedSchema,
+  nfr: z.unknown().optional(),
 });
 /** Describes deploy Verifier. */
-export type DeployVerifier = (candidate: CandidateBinding) => Promise<z.input<typeof checks>>;
+export type DeployVerifier = (candidate: CandidateBinding, plan?: LiveNfrPlan) => Promise<z.input<typeof checks>>;
+
+type DeploymentVerdict = { passed: boolean; patchable: boolean; failures: string[]; receipt?: RuntimeReceipt;
+  nfrFunctional?: ReturnType<typeof verifiedNfrFunctional> };
 
 /** Verify Legacy Deployment. */
 export async function verifyLegacyDeployment(candidate: CandidateBinding | undefined,
-  structure: Awaited<ReturnType<typeof legacyTorqueSchema>>, expectedSeed: readonly SeedSummary[] | undefined, verify?: DeployVerifier) {
+  structure: Awaited<ReturnType<typeof legacyTorqueSchema>>, expectedSeed: readonly SeedSummary[] | undefined, verify?: DeployVerifier,
+  plan?: LiveNfrPlan): Promise<DeploymentVerdict> {
   if (!candidate || !verify) return { passed: false, patchable: false, failures: ["Independent image build and deployment verification are unavailable."] };
   if (!expectedSeed?.length)
     return { passed: false, patchable: false, failures: ["A complete sanitized legacy seed export is required."] };
   if (structure.unresolved.length || !structure.tables.length)
     return { passed: false, patchable: false, failures: ["A complete legacy schema structure contract is required."] };
-  const parsed = checks.safeParse(await verify(candidate).catch(() => undefined));
+  const parsed = checks.safeParse(await verify(candidate, plan).catch(() => undefined));
   if (!parsed.success) return { passed: false, patchable: true,
     failures: ["The deployment verifier did not establish manifest validity, probes, health, a datasource, applied Flyway, and production-schema isolation."] };
   const item = parsed.data;
@@ -59,5 +65,6 @@ export async function verifyLegacyDeployment(candidate: CandidateBinding | undef
     if (!legacy || !target || legacy.rows !== target.rows || legacy.checksum !== target.checksum)
       failures.push(`Seed row count or checksum differs for ${table}.`);
   }
-  return { passed: failures.length === 0, patchable: failures.length > 0, failures, receipt };
+  const nfrFunctional = !failures.length && plan ? verifiedNfrFunctional(candidate, plan, item.nfr) : undefined;
+  return { passed: failures.length === 0, patchable: failures.length > 0, failures, receipt, ...(nfrFunctional && { nfrFunctional }) };
 }

@@ -1,5 +1,5 @@
 // Implements runtime.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -154,6 +154,9 @@ export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap
     async confirmSourceOnly(id: string, by: string, version: string) {
       await withClient(client => client.send(id, { confirmed: true, by }, sourceOnlyTopic, `source-only:${version}`));
     },
+    async confirmDeferredPhase(id: string, by: string, version: string, topic: string) {
+      await withClient(client => client.send(id, { by }, topic, `${topic}:${version}`));
+    },
     async launchWorker() { await getWorker(); },
     async start(profile: Pick<Profile, "kind" | "project" | "playbook" | "candidateRun" | "reuse">, options?: NewRunOptions) {
       const { esb, workflow, twin } = await getWorker();
@@ -174,7 +177,7 @@ export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap
         await planAction(client, action, id, root, state, version) ? action : undefined)))
         .filter(action => action !== undefined));
     },
-    async action(action: Exclude<RunAction, "source-only" | "attest-sign-in">, id: string, root: string | undefined, state: string, version: string) {
+    async action(action: Exclude<RunAction, "source-only" | "start-deferred-parity" | "attest-sign-in">, id: string, root: string | undefined, state: string, version: string) {
       return withClient(async client => {
         const plan = await planAction(client, action, id, root, state, version);
         if (!plan) return;

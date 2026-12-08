@@ -1,5 +1,5 @@
 // Implements onboarding.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { open, readdir, realpath, unlink } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
 import { agentDefinitions } from "../agents/assets.ts";
-import { kubeContext } from "../agents/crossplane.ts";
+import { aksAgentImage, kubeContext } from "../agents/crossplane.ts";
 import { loadTwinProject, twinProjectSchema } from "../engine/twin-generation.ts";
 import { models, newRunOptions, projectLaunch } from "../engine/run-options.ts";
 import { loadPlaybook } from "../playbook/schema.ts";
@@ -184,8 +184,14 @@ async function ids(dir: string) {
     .map(item => item.name.slice(0, -5)).sort();
 }
 
+/** Uses deployment-provisioned digests on AKS, where the agents pool may be at zero nodes. */
+export function launchImageConfigured(image: string, env: Environment) {
+  return env.TF4_AGENT_WORKSPACE === "ephemeral" && env.TF4_AGENT_COMPOSITION ?
+    Promise.resolve(Boolean(aksAgentImage(image, env))) : runtimeImageReady(image);
+}
+
 /** Returns onboarding Catalog. */
-export async function onboardingCatalog(repo: string, env: Environment = {}, ready: (image: string) => Promise<boolean> = runtimeImageReady) {
+export async function onboardingCatalog(repo: string, env: Environment = {}, ready = (image: string) => launchImageConfigured(image, env)) {
   const external = env.TF4_PROJECTS_DIR ?? process.env.TF4_PROJECTS_DIR;
   const [projectIds, playbookIds, agents] = await Promise.all([
     Promise.all([ids(projectDirectory(repo, "")), ...(external ? [ids(projectDirectory(repo, external))] : [])])

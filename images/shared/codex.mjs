@@ -1,5 +1,5 @@
 // Implements codex.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { spawn } from "node:child_process";
 import { globSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";

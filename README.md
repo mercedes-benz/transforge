@@ -1,5 +1,5 @@
 <!-- Documents the project. -->
-<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # TransForge 4
 
@@ -28,23 +28,41 @@ Agents run only as Docker containers managed by Crossplane on a local kind clust
 
 ## Quick start
 
-Use Node.js 22 or newer, npm, Docker with Compose, kind, and kubectl. Run
-`TF4_KIND=1 npm test` to exercise the fake-agent integration without model
-credentials. The sample conversion below uses the configured model agent.
+Use Node.js 22.23.5 (the CI version), npm, and Docker with Compose.
+The standard checks run locally without Azure or model credentials:
 
 ```bash
 docker compose -f infra/compose.yaml up -d      # Postgres 16 on 127.0.0.1:54329
-bash infra/kind/up.sh                           # kind + Crossplane + AgentRun API
-bash images/build.sh codex fake                 # agent runtime images, loaded into kind
 npm ci
 npm run typecheck && npm run lint && npm test
-cp .env.local.example .env.local                # CODEX_API_KEY, CODEX_BASE_URL, CODEX_MODEL (never committed)
-bash infra/kind/secret.sh                       # K8s Secret tf4-llm from .env.local
-npx tf4 run projects/pop.yaml --playbook playbooks/apple2-6502-html5.yaml [--only salvage:gameplay] [--run-budget 2000000]
-npx tf4 status <runId>
-npx tf4 approve <runId> assets --by <name> --reason <text>
-TF4_LIVE=1 npm test                              # also runs the real-LLM smoke test
 ```
+
+Install kind v0.33.0, kubectl, and Helm to exercise the Crossplane AgentRun
+API with the fake agent. Older kind releases may not load images into the
+pinned node because they do not support its containerd config version.
+This integration test does not use model credentials:
+
+```bash
+bash infra/kind/up.sh
+bash images/build.sh codex fake validator-browser controller-browser vnc
+TF4_KIND=1 npm test
+```
+
+For a sample conversion with a real model, configure the local credentials
+before creating the runtime Secret:
+
+```bash
+cp .env.local.example .env.local                # CODEX_API_KEY, CODEX_BASE_URL, CODEX_MODEL (never committed)
+# Edit .env.local with your model provider settings.
+bash infra/kind/secret.sh                       # K8s Secret tf4-llm from .env.local
+npx tf4 run projects/pop.yaml --playbook playbooks/apple2-6502-html5.yaml
+```
+
+Use `npx tf4 status RUN_ID` and, after reviewing the assets, `npx tf4 approve
+RUN_ID assets --by operator --reason "Reviewed the asset evidence"`.
+Replace `RUN_ID` with the ID returned by the run. Set `TF4_LIVE=1` only when
+you intend to run tests against a real model provider.
+
 Artifacts land in `runs/<id>/` (salvaged data, `contact-sheet.html`, validation screenshots, per-turn token receipts, a per-run `codex-home`).
 
 The runtime image scan in CI blocks all Critical findings and all High findings
@@ -69,7 +87,8 @@ See the [Code of Conduct](https://github.com/mercedes-benz/.github/blob/main/COD
 ## License
 
 TransForge 4 is licensed under the [Eclipse Public License 2.0](LICENSE).
-See [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) for dependency license information.
+See [dependency notice review](docs/dependency-notices.md) for how to generate
+a report for the installed root npm dependencies.
 
 ## Provider Information
 

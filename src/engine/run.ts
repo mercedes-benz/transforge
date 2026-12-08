@@ -1,5 +1,5 @@
 // Implements run.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { recordRunAssets } from "../agents/asset-receipt.ts";
 import { activeAgent, readRunAssets, recordedPlaybook } from "../agents/assets.ts";
 import { verifyLegacyArchitecture } from "../checks/legacy-architecture.ts";
 import { verifyLegacyDeployment } from "../checks/legacy-deployment.ts";
+import { selectLiveNfrPlan } from "../checks/live-nfr-plan.ts";
 import { verifyRuntimeParity } from "../checks/signed-runtime-evidence.ts";
 import { verifyLegacyTraceability } from "../checks/legacy-traceability-gate.ts";
 import type { Esb } from "../esb/index.ts";
@@ -15,15 +16,14 @@ import { loadProject } from "../project/schema.ts";
 import { resolveProject } from "../project/resolve.ts";
 import { businessSlices, readBusinessInventory, storeBusinessInventory } from "./business-parity.ts";
 import { convertStage } from "./convert-stage.ts";
+import { assertDeferredCandidate, deferredPromotionWaiting, waitForDeferredApproval, waitForDeferredParity } from "./deferred-parity.ts";
 import { devLocalReceipt } from "./dev-local-receipt.ts";
 import { documentationStage } from "./documentation-stage.ts";
 import { generateLegacyDraft } from "./legacy-draft.ts";
 import { approvedMutations, mutationPermission, mutationReview, mutationSignal, mutationTopic, mutationWaiting } from "./legacy-mutation.ts";
 import { git, writeJson } from "./fsutil.ts";
 import { recordLegacyPlan } from "./legacy-plan-stage.ts";
-import { recordReplayDiscovery } from "./legacy-replay-discovery.ts";
-import { crawlTopic, crawlWaiting, readCrawlApproval } from "./legacy-replay-allowlist.ts";
-import { readReplayApproval, replayTopic, replayWaiting } from "./legacy-replay-review.ts";
+import { reviewLegacyReplay } from "./legacy-replay-stage.ts";
 import { awaitInitialLegacySignIn, stopLegacySession, waitForLegacySignIn, watchLegacyAlerts } from "./legacy-session.ts";
 import { dispatchLegacyUnits, registerLegacyUnitWorkflow } from "./legacy-unit.ts";
 import { recordLegacyGateVerdict } from "./legacy-wiring-stage.ts";
@@ -34,7 +34,7 @@ import { waitForOperatorDecisions } from "./operator-decisions.ts";
 import type { LockedNfrRules } from "./nfr-contract.ts";
 import { provisionNfrTwins, stopNfrTwins } from "./nfr-twins.ts";
 import { configRevision } from "./provenance.ts";
-import { publishTarget, remoteTarget } from "./publish-target.ts";
+import { publishTarget, remoteTarget, retainCandidate } from "./publish-target.ts";
 import { prepare, runMode } from "./run-setup.ts";
 import { models } from "./run-options.ts";
 import { salvageStage } from "./salvage-stage.ts";
@@ -107,7 +107,7 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
     if (!nfr) await signIn();
     await stage.run("prepare", async () => {
       const revision = configRevision(deps.repo);
-      await prepare(runDir, resolved.project.source.repo, resolved.project.source.commit, resolved.project.target.repo, resolved.project.target.branch, !!session);
+      await prepare(runDir, resolved.project.source, resolved.project.target.repo, resolved.project.target.branch, !!session);
       return { revision };
     });
     if (remote || resolved.playbook.tracks) {
@@ -130,35 +130,10 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
         const map = await recordFixtureTables(runDir, plan.traceability, plan.schema);
         return map.sha256;
       });
-      let replay: Awaited<ReturnType<typeof readReplayApproval>>;
-      if (!deferred) {
-      await status(crawlWaiting);
-      const crawlSignal = await esb.receive<{ sha256: string }>(crawlTopic, 604800);
-      const crawlPaths = await stage.run("legacy:lock-crawl-allowlist", async () => {
-        const receipt = await readCrawlApproval(runDir, args.runId);
-        if (!receipt || crawlSignal?.sha256 !== receipt.sha256 || receipt.draftSha256 !== plan.replay.sha256 ||
-            receipt.approved.some(row => !plan.replay.actions.some(action =>
-              action.id === row.actionId && action.proposedDiscoveryPaths.includes(row.path))))
-          throw new Error("A reviewed crawl allowlist is required.");
-        return receipt.approved.map(row => row.path);
-      });
-      if (session) {
-        const activeSession = session;
-        await status("discovering_legacy");
-        const discovery = await stage.run("legacy:replay-discovery", () =>
-          recordReplayDiscovery(runDir, activeSession, plan.replay, crawlPaths, options?.operator?.crawlPageLimit));
-        await status(replayWaiting);
-        const signal = await esb.receive<{ sha256: string }>(replayTopic, 604800);
-        replay = await stage.run("legacy:lock-replay", async () => {
-          const receipt = await readReplayApproval(runDir, args.runId);
-          if (!receipt || signal?.sha256 !== receipt.sha256 || receipt.draftSha256 !== plan.replay.sha256 ||
-              receipt.discoverySha256 !== discovery.sha256) throw new Error("A reviewed replay manifest is required.");
-          return receipt;
-        });
-      }
-      }
+      const reviewReplay = () => reviewLegacyReplay(stage, args.runId, runDir, plan.replay, status, session, options?.operator);
+      let replay = deferred ? undefined : await reviewReplay();
       const replayReady = deferred || (replay && !replay.blocking.length);
-      const mutations = replay?.mutations ?? [];
+      let mutations = replay?.mutations ?? [];
       const database = plan.decisions.database;
       const planned = plan.units.length;
       const contextReady = await dispatchLegacyUnits(esb, legacyUnit, args.runId, runDir, plan.units, plan.nodes,
@@ -181,10 +156,10 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
           const endpoints = await provisionNfrTwins(args.runId, rules, process.env, { runDir, torque: plan.schema });
           readyTwins = endpoints.map(twin => twin.module);
         })() };
-        const result = await generateLegacyDraft(stage, agent, runDir, plan, nfrRules ?? [], async (_round, _buildDir, canMutate) => {
+        const verify = async (canMutate: (action: string) => boolean, sourceOnlyEvidence: typeof deferred | null = deferred) => {
           const targetDir = path.join(runDir, "target");
           const candidateSha = git(targetDir, ["rev-parse", "HEAD"]);
-          const build = await deps.buildCandidateImage!({ runId: args.runId, candidateSha, ...(deferred && { runTests: true }) })
+          const build = await deps.buildCandidateImage!({ runId: args.runId, candidateSha, ...(sourceOnlyEvidence && { runTests: true }) })
             .catch(() => ({ passed: false as const, failures: ["Isolated enterprise build verification was unavailable."] }));
           const candidate = build.passed ? { runId: args.runId, candidateSha, imageDigest: build.imageDigest } : undefined;
           const [traceability, architecture, deployment] = await Promise.all([
@@ -192,9 +167,9 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
               candidateSha, candidate, canMutate, sourceDir: path.join(runDir, "source"), targetDir },
             build.passed ? deps.verifyTraceability : undefined),
             verifyLegacyArchitecture(targetDir, resolved.project.architecture, build),
-            deferred ? undefined : verifyLegacyDeployment(candidate, plan.schema, plan.expectedSeed, deps.verifyDeployment),
+            sourceOnlyEvidence ? undefined : verifyLegacyDeployment(candidate, plan.schema, plan.expectedSeed, deps.verifyDeployment, selectLiveNfrPlan(resolved.project.liveNfr, rules.map(rule => rule.verifier))),
           ]);
-          const runtime = deferred ? undefined : deps.verifyRuntimeReplay && deployment?.passed && replay && session && candidate && interactive ?
+          const runtime = sourceOnlyEvidence ? undefined : deps.verifyRuntimeReplay && deployment?.passed && replay && session && candidate && interactive ?
             await deps.verifyRuntimeReplay(candidate, { runDir, manifest: replay, session, minSsim: interactive.minSsim,
               canMutate, secret: database?.mode === "secret-ref" ? database.name : undefined })
               .catch(() => ({ passed: false, observations: [] })) :
@@ -202,10 +177,11 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
               binding => deps.verifyRuntimeParity!(binding, canMutate) : undefined, deps.liveVerifierKeys);
           const verdict = await recordLegacyGateVerdict(runDir, plan.entryPoints, planned,
             contextReady, plan.gates, plan.missingInputs, rules, readyTwins, build, traceability, architecture, runtime, deployment,
-            plan.assumedCount, deferred, proofContext);
+            plan.assumedCount, sourceOnlyEvidence ?? undefined, proofContext);
           return { ...verdict, candidateSha };
-        }, resolved.playbook.loop, budgets.perTurnRawTokens, resolved.project.architecture,
-        (deps.verifyRuntimeReplay || deps.verifyRuntimeParity || deps.verifyTraceability) && mutations.length ? async round => {
+        };
+        const reviewMutations = async (round: number | "deferred-parity") => {
+          if (!(deps.verifyRuntimeReplay || deps.verifyRuntimeParity || deps.verifyTraceability) || !mutations.length) return () => false;
           const review = await stage.run(`mutation:review:${round}`, async () => {
             const candidateSha = git(path.join(runDir, "target"), ["rev-parse", "HEAD"]);
             const review = mutationReview.parse({ candidateSha, actions: mutations });
@@ -221,7 +197,10 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
               approvedMutations(args.runId, notice.data.stateVersion, review.candidateSha) : [];
           });
           return mutationPermission(review, approved);
-        } : undefined, deferred && adaptiveBudget ? {
+        };
+        const result = await generateLegacyDraft({ ...stage, retainCandidate: remote ? (step, sha) => retainCandidate(runDir, resolved.project.target.repo, args.runId, step, sha) : undefined },
+          agent, runDir, plan, nfrRules ?? [], (_round, _dir, canMutate) => verify(canMutate), resolved.playbook.loop,
+          budgets.perTurnRawTokens, resolved.project.architecture, mutations.length ? reviewMutations : undefined, deferred && adaptiveBudget ? {
           settings: adaptiveBudget,
           agentFor: allowance => deps.agentFor(args.runId, runDir, allowance, config, assets, modelOverrides),
         } : undefined, deferred ? async ({ candidateSha, completedUnits }) => {
@@ -232,6 +211,27 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
         } : undefined, revision);
         if (deferred && result.allowParityPending && result.candidateSha && !result.failures.length) {
           const commit = result.candidateSha;
+          if (options?.modes.deferParity) {
+            await waitForDeferredParity(stage, runDir, commit, status);
+            await stage.run("deferred-parity:bind", async () => assertDeferredCandidate(runDir, commit));
+            await signIn();
+            replay = await reviewReplay();
+            if (!replay || replay.blocking.length) throw new Error("Deferred parity requires a complete reviewed replay.");
+            mutations = replay.mutations;
+            const permission = await reviewMutations("deferred-parity");
+            const parity = await stage.run("deferred-parity:verify", async () => {
+              assertDeferredCandidate(runDir, commit);
+              return verify(permission, null);
+            });
+            if (!parity.allowPublication || parity.failures.length) throw new Error("The frozen candidate did not clear live parity.");
+            await waitForDeferredApproval(stage, status, deferredPromotionWaiting);
+            await stage.run("publish:deferred-parity", async () => {
+              assertDeferredCandidate(runDir, commit);
+              await publishTarget(runDir, resolved.project.target.repo, args.runId, commit);
+            });
+            await status("completed");
+            return;
+          }
           await stage.run("publish:parity-pending", () => publishTarget(runDir, resolved.project.target.repo, args.runId, commit, true));
           await status("published-parity-pending");
           return;

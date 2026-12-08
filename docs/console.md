@@ -1,5 +1,5 @@
 <!-- Documents console. -->
-<!-- SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # TransForge Console
 
@@ -26,8 +26,8 @@ Set `TF4_CONSOLE_DEV_ROLE` to `viewer`, `operator`, `approver` or `admin`
 For an allowlisted remote conversion target, `TF4_PUBLICATION_MODE=host`
 publishes the validated commit to `tf4/<runId>` with the console host's Git
 configuration, without force. The default `job` mode uses the
-namespace-local `tf4-git` Secret in the publication Job only. Neither mode
-publishes before the run passes its gates.
+namespace-local `tf4-git` Secret in the publication Job only. These release
+refs still require all applicable publication gates; see [checkpoint and evidence storage](aks-run-evidence.md).
 
 ### Egress isolation
 
@@ -269,8 +269,8 @@ from that same cache, distinguishing cached JARs from parent and BOM POMs.
 Prefer libraries with a fully cached closure and use compatible cached pins in
 `dependencyManagement` to repair transitive cache misses.
 Set `TF4_VERIFY_NPM_OFFLINE_CACHE` to a dedicated npm cache directory populated
-from approved package artifacts. Only its `_cacache` is copied. The verifier
-still checks the candidate lockfile and installs offline with scripts disabled.
+from approved package artifacts ([AKS provisioning](aks-npm-cache.md)). Only its `_cacache` is copied.
+The verifier checks the candidate lockfile and installs offline with scripts disabled.
 The generated commit remains in the run's `target/` checkout until all gates pass.
 A run without fixture settings or a candidate driver is marked `blocked`;
 it cannot promote an artifact or update the live preview.

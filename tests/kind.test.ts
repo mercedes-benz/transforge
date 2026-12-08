@@ -1,5 +1,5 @@
 // Tests kind.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -225,6 +225,11 @@ test("Stagehand runs its target in a credential-free sidecar with a separate pro
     assert.equal(spec.initContainers[0].name, "target");
     assert.equal(spec.initContainers[0].restartPolicy, "Always");
     assert.ok(!spec.initContainers[0].envFrom);
-    assert.deepEqual(spec.initContainers[0].volumeMounts, [{ name: "input", mountPath: "/work/input", readOnly: true }]);
+    assert.deepEqual(spec.initContainers[0].volumeMounts, [
+      { name: "input", mountPath: "/work/input", readOnly: true },
+      { name: "target-scratch", mountPath: "/tmp" },
+    ]);
+    assert.deepEqual(spec.volumes.find((volume: { name: string }) => volume.name === "target-scratch"),
+      { name: "target-scratch", emptyDir: { sizeLimit: "4Gi" } });
   } finally { kubectl("delete", "secret", secretName); }
 });

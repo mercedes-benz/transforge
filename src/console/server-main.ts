@@ -1,5 +1,5 @@
 // Runs the console process lifecycle and startup reconciliation.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import type { Server } from "node:http";
 import { reconcileStaleAgentRuns } from "./reconcile.ts";

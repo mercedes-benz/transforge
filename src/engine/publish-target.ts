@@ -1,19 +1,20 @@
 // Implements publish target.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { kubectl } from "../agents/crossplane.ts";
-import { git } from "./fsutil.ts";
+import { agentNamespace, kubectl } from "../agents/crossplane.ts";
+import { retainCandidateBundle } from "./candidate-bundle.ts";
+import { git, gitAsync, writeJson } from "./fsutil.ts";
 
 const publisher = `
 const {execFileSync} = require('node:child_process');
 const {readFileSync} = require('node:fs');
-const [repository, branch, mode] = process.argv.slice(1);
+const [repository, branch, mode, commit] = process.argv.slice(1);
 let phase = 'credential binding';
 try {
   if (readFileSync('/work/credentials/repository', 'utf8').trim() !== repository) throw new Error();
@@ -21,7 +22,7 @@ try {
   if (!token) throw new Error();
   const config = {GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:'/dev/null', GIT_TERMINAL_PROMPT:'0'};
   function git(args, env = {}) {
-    execFileSync('git', args, {cwd:'/tmp', env:{...process.env, ...config, ...env}, stdio:'pipe'});
+    return execFileSync('git', args, {cwd:'/tmp', env:{...process.env, ...config, ...env}, stdio:'pipe', encoding:'utf8'});
   }
   const authenticated = {
       GIT_CONFIG_COUNT:'1', GIT_CONFIG_KEY_0:'http.extraHeader',
@@ -31,6 +32,26 @@ try {
   git(['-c','http.followRedirects=false','ls-remote','--',repository], authenticated);
   if (mode === 'probe') {
     console.log('Target ls-remote succeeded.');
+  } else if (mode === 'checkpoint') {
+    const ref = 'refs/heads/' + branch;
+    const expected = commit + '\\t' + ref;
+    const remote = () => {
+      try {
+        return git(['-c','http.followRedirects=false','ls-remote','--exit-code','--refs','--',repository,ref], authenticated).trim();
+      } catch (error) {
+        if (error.status === 2) return null;
+        throw error;
+      }
+    };
+    const prior = remote();
+    if (prior !== null && prior !== expected) throw new Error();
+    if (prior === null) {
+      git(['clone','--quiet','--bare','--','/work/input/build.bundle','publish.git']);
+      if (git(['--git-dir=/tmp/publish.git','rev-parse','--verify','HEAD']).trim() !== commit) throw new Error();
+      git(['--git-dir=/tmp/publish.git','-c','http.followRedirects=false','push','--no-follow-tags','--quiet',
+        '--',repository,commit + ':' + ref], authenticated);
+    }
+    if (remote() !== expected) throw new Error();
   } else {
     git(['clone', '--quiet', '--bare', '--', '/work/input/build.bundle', 'publish.git']);
     git(['--git-dir=/tmp/publish.git', '-c', 'http.followRedirects=false', 'push', '--quiet',
@@ -70,23 +91,77 @@ function checkedBranch(repository: string, runId: string, parityPending = false)
 /** Publish Job. */
 export function publishJob(repository: string, runId: string, probe = false, parityPending = false) {
   const branch = checkedBranch(repository, runId, parityPending).slice("refs/heads/".length);
+  return targetJob(repository, runId, branch, probe);
+}
+
+function targetJob(repository: string, runId: string, branch: string, probe: boolean, checkpoint?: { commit: string; directory: string }) {
+  const aks = Boolean(checkpoint && process.env.TF4_AGENT_WORKSPACE === "ephemeral");
+  const image = aks ? process.env.TF4_CANDIDATE_PUBLISH_IMAGE : "tf4/agent-codex:0.1.0";
+  const claim = process.env.TF4_CANDIDATE_PUBLISH_PVC;
+  if (aks && (!image || !/^[a-z0-9]+\.azurecr\.io\/transforge4\/[a-z0-9-]+@sha256:[a-f0-9]{64}$/.test(image) ||
+      !claim || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(claim)))
+    throw new Error("AKS checkpoint publication requires a pinned TF4 image and an approved runs PVC.");
+  const bundle = checkpoint ? `${runId}/publish/${checkpoint.directory}` : `${runId}/publish`;
+  const identity = checkpoint ? `${branch}:${checkpoint.directory}` : runId;
+  const uid = aks ? 1000 : 10001;
   return { apiVersion: "batch/v1", kind: "Job",
-    metadata: { name: `tf4-publish-${createHash("sha256").update(runId).digest("hex").slice(0, 24)}`, namespace: "tf4" },
+    metadata: { name: `tf4-publish-${createHash("sha256").update(identity).digest("hex").slice(0, 24)}`,
+      namespace: aks ? agentNamespace() : "tf4" },
     spec: { activeDeadlineSeconds: 120, ttlSecondsAfterFinished: 600, backoffLimit: 0,
       template: { spec: { restartPolicy: "Never", automountServiceAccountToken: false,
-        securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: "RuntimeDefault" } },
-        containers: [{ name: "publisher", image: "tf4/agent-codex:0.1.0", imagePullPolicy: "Never",
-          command: ["node", "-e", publisher, repository, branch, ...(probe ? ["probe"] : [])],
+        securityContext: { runAsNonRoot: true, runAsUser: uid, runAsGroup: uid, seccompProfile: { type: "RuntimeDefault" } },
+        ...(aks && { imagePullSecrets: [{ name: "tf4-image-pull" }],
+          nodeSelector: { "kubernetes.azure.com/agentpool": "agents" },
+          tolerations: [{ key: "workload", operator: "Equal", value: "tf4-agents", effect: "NoSchedule" }] }),
+        containers: [{ name: "publisher", image, imagePullPolicy: aks ? "IfNotPresent" : "Never",
+          command: ["node", "-e", publisher, repository, branch, ...(checkpoint ? ["checkpoint", checkpoint.commit] : probe ? ["probe"] : [])],
           env: [{ name: "HOME", value: "/tmp" }],
           resources: { requests: { cpu: "50m", memory: "64Mi" }, limits: { cpu: "500m", memory: "256Mi" } },
           securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } },
-          volumeMounts: [...(probe ? [] : [{ name: "bundle", mountPath: "/work/input", readOnly: true }]),
+          volumeMounts: [...(probe ? [] : [{ name: "bundle", mountPath: "/work/input", readOnly: true, ...(aks && { subPath: bundle }) }]),
             { name: "credentials", mountPath: "/work/credentials", readOnly: true }, { name: "scratch", mountPath: "/tmp" }] }],
-        volumes: [...(probe ? [] : [{ name: "bundle", hostPath: { path: `/tf4-runs/${runId}/publish`, type: "Directory" } }]),
+        volumes: [...(probe ? [] : [{ name: "bundle", ...(aks ? { persistentVolumeClaim: { claimName: claim, readOnly: true } } :
+          { hostPath: { path: `/tf4-runs/${bundle}`, type: "Directory" } }) }]),
           { name: "credentials", secret: { secretName: "tf4-git" } }, { name: "scratch", emptyDir: { sizeLimit: "512Mi" } }],
       } },
     },
   };
+}
+
+/** Push a frozen checkpoint and record the exact verified remote ref. */
+export async function retainCandidate(runDir: string, repository: string, runId: string, step: string, commit: string, apply = kubectl) {
+  const base = checkedBranch(repository, runId);
+  if (!/^(?:wave-[1-9]\d{0,7}-)?verify-\d{1,8}$/.test(step) || !/^[a-f0-9]{40}$/.test(commit) ||
+      path.basename(runDir) !== runId) throw new Error("Invalid frozen candidate checkpoint.");
+  const receiptFile = path.join(runDir, "inventory", "candidate-checkpoints", `${step}.json`);
+  const mode = process.env.TF4_CANDIDATE_RETENTION ?? "remote";
+  if (mode === "bundle") {
+    const receipt = await retainCandidateBundle(runDir, step, commit);
+    await writeJson(receiptFile, receipt);
+    return receipt;
+  }
+  if (mode !== "remote") throw new Error("Unsupported candidate retention mode.");
+  if (!process.env.TF4_CONSOLE_TARGET_REPOS?.split(",").some(repo => repo.trim() === repository))
+    throw new Error("The remote target is not allowlisted for checkpoint publication.");
+  const ref = `${base}-candidates/${step}`;
+  const directory = `checkpoint-${randomUUID()}`;
+  const job = targetJob(repository, runId, ref.slice("refs/heads/".length), false, { commit, directory });
+  const staging = path.join(runDir, "publish", directory);
+  const workspace = path.join(runDir, "target");
+  try {
+    if (git(workspace, ["rev-parse", "--verify", "HEAD"]) !== commit) throw new Error();
+    await mkdir(staging, { recursive: true, mode: 0o755 });
+    const bundle = path.join(staging, "build.bundle");
+    await gitAsync(workspace, ["bundle", "create", bundle, "HEAD"]);
+    await chmod(bundle, 0o444);
+    await apply(["create", "-f", "-"], JSON.stringify(job));
+    await apply(["-n", job.metadata.namespace, "wait", `job/${job.metadata.name}`, "--for=condition=Complete", "--timeout=135s"]);
+    const receipt = { sha: commit, ref };
+    await writeJson(receiptFile, receipt);
+    return receipt;
+  } catch {
+    throw new Error("Frozen candidate publication could not be verified.");
+  } finally { await rm(staging, { recursive: true, force: true }); }
 }
 
 /** Publish Target. */

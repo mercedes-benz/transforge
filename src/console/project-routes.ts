@@ -1,12 +1,12 @@
 // Handles project configuration and run launch requests.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import type { IncomingMessage } from "node:http";
 import { z } from "zod";
 import { runDirectory, runId } from "./artifacts.ts";
 import { canAct, type Identity } from "./auth.ts";
 import { getLegacyDecisions, legacyDecisionUpdate, saveLegacyDecisions } from "./legacy-decisions.ts";
-import { createProject, launchAgent, launchProject, matchingLaunch, onboardingCatalog, permittedBaseline, permittedTarget, runtimeImageReady, saveProject } from "./onboarding.ts";
+import { createProject, launchAgent, launchImageConfigured, launchProject, matchingLaunch, onboardingCatalog, permittedBaseline, permittedTarget, saveProject } from "./onboarding.ts";
 import { timeline, type catalog, type runRuntime } from "./runtime.ts";
 import { body, type JsonRouteResponse } from "./server-http.ts";
 import type { ConsoleVerifier } from "./verifier-config.ts";
@@ -42,11 +42,15 @@ async function launchRun(req: IncomingMessage, user: Identity,
   if (options.modes.sourceOnly && (!selection.sourceOnly || !selection.target?.startsWith("https://") ||
       !options.modes.strictTwinParity || !options.modes.sameLookAndFeel || !options.modes.salvageAndDomainGraph || options.modes.liveReplay))
     return [400, { error: "Source-only requires an enabled enterprise project, all static checks, and live replay off." }];
+  if (options.modes.deferParity && (!options.modes.sourceOnly || !selection.sessionReadySelector ||
+      options.operator?.authMode !== "interactive-novnc"))
+    return [400, { error: "Convert now, parity later requires source-only and Interactive noVNC Login for later." }];
   if (!options.modes.sourceOnly && options.operator?.authMode === "interactive-novnc" &&
       (!selection.sessionReadySelector || env.TF4_BROWSER_VNC !== "1" ||
-        !await runtimeImageReady("tf4/agent-controller-browser:0.1.0")))
+        !await launchImageConfigured("tf4/agent-controller-browser:0.1.0", env) ||
+        !await launchImageConfigured("tf4/agent-vnc:0.1.0", env)))
     return [503, { error: "Interactive authentication requires a project sessionReadySelector and a ready noVNC controller." }];
-  if (!agent?.image || !await runtimeImageReady(agent.image)) return [503, { error: "The Codex worker image is not available in kind." }];
+  if (!agent?.image || !await launchImageConfigured(agent.image, env)) return [503, { error: "The Codex worker image is not configured or available." }];
   return [202, { id: await startRun(selection, { ...options, oldApplicationUrl }) }];
 }
 

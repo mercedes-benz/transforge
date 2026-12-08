@@ -1,9 +1,10 @@
 // Implements schema.
-// SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 // SPDX-License-Identifier: EPL-2.0
 import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { z } from "zod";
+import { liveNfrPlan } from "../checks/live-nfr-plan.ts";
 import { architectureContract } from "./architecture.ts";
 import { generationBudgetSettings } from "../engine/generation-budget.ts";
 import { projectLaunch } from "../engine/run-options.ts";
@@ -41,7 +42,11 @@ export const projectSchema = z.strictObject({
   }).optional(),
   legacyDecisions: legacyDecisions.optional(),
   architecture: architectureContract.optional(),
-  source: z.strictObject({ repo: z.string().min(1), commit: z.string().regex(/^[a-f0-9]{40}$/) }),
+  liveNfr: liveNfrPlan.optional(),
+  source: z.strictObject({
+    repo: z.string().min(1), commit: z.string().regex(/^[a-f0-9]{40}$/),
+    bundleSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  }),
   target: z.strictObject({ repo: z.string().min(1), branch: z.string().min(1).default("main") }),
   salvage: z.strictObject({ sources: z.record(z.string(), z.array(path).min(1).max(200)) }),
   assetPolicy: z.enum(["original-recreation", "decoded-original"]).optional(),

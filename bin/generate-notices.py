@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Generates a dependency license inventory from npm lockfiles and resolved Maven POMs.
-# SPDX-FileCopyrightText: Mercedes-Benz Research and Development India Private Limited
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
 # SPDX-License-Identifier: EPL-2.0
 import argparse
 import json

@@ -11,6 +11,7 @@
     "tf4": "./bin/tf4.mjs"
   },
   "scripts": {
+    "notices:npm": "node scripts/npm-notices.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "tsx tests/run-suite.ts",
