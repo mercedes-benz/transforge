@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Implements tf4.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

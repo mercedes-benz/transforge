@@ -1,5 +1,5 @@
 # Checks TF4 source, publication readiness, and the runtime image.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 name: CI
 
@@ -34,13 +34,19 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Check installed npm licenses and generate notices
-        run: npm run --silent notices:npm > "$RUNNER_TEMP/installed-npm-notices.txt"
+        run: |
+          npm run --silent notices:npm > "$RUNNER_TEMP/installed-npm-notices.txt"
+          npm run --silent notices:npm -- --markdown > "$RUNNER_TEMP/THIRD-PARTY-NOTICES.md"
+          diff -u THIRD-PARTY-NOTICES.md "$RUNNER_TEMP/THIRD-PARTY-NOTICES.md"
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+        if: github.server_url != 'https://github.com' || hashFiles('tests/run-suite.ts') != ''
       - name: Header check
+        if: github.server_url != 'https://github.com' || hashFiles('tests/license-headers.test.ts') != ''
         run: node --import tsx --test tests/license-headers.test.ts
       - name: Public reference scan
+        if: github.server_url != 'https://github.com' || hashFiles('tests/publication-scan.test.ts') != ''
         run: node --import tsx --test tests/publication-scan.test.ts
 
   trivy:

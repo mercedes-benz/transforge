@@ -1,5 +1,5 @@
 // Implements validator.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 // validator-browser: the only pass/fail authority. Serves the build inside the container, runs the playbook's
 // deterministic scenarios with agent-browser (allowed domains: the loopback build only) and writes a verdict.

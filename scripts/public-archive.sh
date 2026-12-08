@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes the filtered archive for a committed source tree.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 set -euo pipefail
 IFS=$'\n\t'
@@ -11,7 +11,9 @@ patterns=(
   LICENSE.md LICENSES/LicenseRef-MB-ISL-1.0.txt .publicignore
   .devin-handoff.md 'ops/**' 'docs/HANDOFF-*.md' docs/IMAGE-SCANS.md
   docs/ui/tf3-extraction-spec.md docs/ui/tf3-live-ux-audit-plan.md
-  'docs/parity-reports/ar[l]*' 'projects/ar[l]*' 'tests/ar[l]*' 'tests/fixtures/ar[l]*'
+  'docs/parity-reports/ar[l]*' 'projects/ar[l]*'
+  '**/test/**' '**/tests/**' '**/__tests__/**' '**/testdata/**'
+  '**/fixture/**' '**/fixtures/**' '**/__fixtures__/**' '**/*.test.*' '**/*.spec.*'
   'infra/aks/*.env' '**/*.tfvars' '**/*.tfvars.json'
 )
 if git -C "$repo" cat-file -e "$revision:.publicignore" 2>/dev/null; then

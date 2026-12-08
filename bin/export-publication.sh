@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exports a committed source snapshot only if its contents pass the reference scan.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 set -euo pipefail
 IFS=$'\n\t'

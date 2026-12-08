@@ -1,5 +1,5 @@
 # Grants only the TF4 worker and Crossplane provider access to their workload resources.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 apiVersion: v1
 kind: ServiceAccount
@@ -38,7 +38,7 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [pods]
-    verbs: [get, list, watch]
+    verbs: [get, list, watch, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -46,6 +46,41 @@ metadata: {name: tf4-worker}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: tf4-worker}
 subjects:
   - {kind: ServiceAccount, name: tf4-worker}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: tf4-worker-pod-takeover}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [pods]
+        scope: Namespaced
+  matchConditions:
+    - name: namespaced-worker
+      expression: "request.userInfo.username == 'system:serviceaccount:' + request.namespace + ':tf4-worker'"
+  variables:
+    - name: takeoverFinalizer
+      expression: "'tf4.transforge.io/takeover-proof'"
+  validations:
+    - expression: >-
+        has(oldObject.metadata.labels) && 'tf4.transforge.io/agentrun-uid' in oldObject.metadata.labels &&
+        object.metadata.labels == oldObject.metadata.labels && object.spec == oldObject.spec &&
+        object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({}) &&
+        object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([]) &&
+        object.metadata.?finalizers.orValue([]).filter(f, f != variables.takeoverFinalizer) ==
+        oldObject.metadata.?finalizers.orValue([]).filter(f, f != variables.takeoverFinalizer)
+      message: The worker may only modify the takeover finalizer on AgentRun Pods.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: tf4-worker-pod-takeover}
+spec:
+  policyName: tf4-worker-pod-takeover
+  validationActions: [Deny]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

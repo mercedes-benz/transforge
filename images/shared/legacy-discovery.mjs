@@ -1,5 +1,5 @@
 // Implements legacy discovery.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const logout = /(?:^|[/?_.&=-])(?:log|sign)[_-]?out(?:$|[/?_.&=-])/i;
 const pathFormat = /^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{1,399}$/;

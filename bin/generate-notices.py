@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Generates a dependency license inventory from npm lockfiles and resolved Maven POMs.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 import argparse
 import json
@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 def npm_licenses():
     """Collect package names, versions, and declared license expressions."""
     result = {}
-    for name in ("package-lock.json", "targets/openmrs-clinical/web/package-lock.json"):
-        packages = json.loads((ROOT / name).read_text())["packages"]
+    for lockfile in (ROOT / "package-lock.json", *sorted(ROOT.glob("targets/*/web/package-lock.json"))):
+        packages = json.loads(lockfile.read_text())["packages"]
         for path, metadata in packages.items():
             if not path or "version" not in metadata:
                 continue

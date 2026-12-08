@@ -1,5 +1,5 @@
 # Schedules dependency updates for public build inputs.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 version: 2
 updates:
@@ -8,9 +8,7 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: npm
-    directories:
-      - /
-      - /targets/openmrs-clinical/web
+    directory: /
     schedule:
       interval: weekly
   - package-ecosystem: gomod

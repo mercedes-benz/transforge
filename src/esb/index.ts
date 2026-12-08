@@ -1,5 +1,5 @@
 // Implements index.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 /** Durable orchestration contract. DBOS is the only implementation today; the engine depends only on this. */
 export interface Approval { by: string; reason: string; at: string }

@@ -1,5 +1,5 @@
 <!-- Documents authentication for deployed Console instances. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Console authentication
 
@@ -18,6 +18,19 @@ assigning the minimum role appropriate to each user. With the default role
 configuration, an identity without a matching role has read-only viewer access.
 If `TF4_CONSOLE_OIDC_REQUIRE_ENTITLEMENT=true`, sign-in instead requires a
 role from the configured `TF4_CONSOLE_OIDC_ROLE_MAP`.
+
+### Project workspace administration
+
+`TF4_CONSOLE_OIDC_PROJECT_ADMIN_MAP` maps project slugs to allowed entitlement
+values; for example, `{"example-project":["example-project-workspace-admin"]}`.
+The Console matches exact entitlement values, case-insensitively, using the same
+configured claim names as its OIDC role mapping. The authenticated project grant
+is distinct from the Console-wide role and tied to the configured mapping.
+Changing the mapping or claim names requires signing in again. A missing mapping,
+development bypass, and gateway authentication do not grant this authority.
+
+This configures the authorization layer only; it does not enable a workspace
+editor or add workspace takeover routes.
 
 Operators, approvers and administrators can create projects, start runs and
 resume eligible runs. Only approvers and administrators can approve, retry

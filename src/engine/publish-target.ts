@@ -1,5 +1,5 @@
 // Implements publish target.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -131,7 +131,7 @@ function targetJob(repository: string, runId: string, branch: string, probe: boo
 /** Push a frozen checkpoint and record the exact verified remote ref. */
 export async function retainCandidate(runDir: string, repository: string, runId: string, step: string, commit: string, apply = kubectl) {
   const base = checkedBranch(repository, runId);
-  if (!/^(?:wave-[1-9]\d{0,7}-)?verify-\d{1,8}$/.test(step) || !/^[a-f0-9]{40}$/.test(commit) ||
+  if (!/^(?:wave-[1-9]\d{0,7}-)?verify-\d{1,8}(?:-replay-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})?$/.test(step) || !/^[a-f0-9]{40}$/.test(commit) ||
       path.basename(runDir) !== runId) throw new Error("Invalid frozen candidate checkpoint.");
   const receiptFile = path.join(runDir, "inventory", "candidate-checkpoints", `${step}.json`);
   const mode = process.env.TF4_CANDIDATE_RETENTION ?? "remote";

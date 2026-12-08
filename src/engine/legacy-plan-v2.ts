@@ -1,9 +1,10 @@
 // Implements legacy plan v2.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { takeoverBudgetEstimate } from "../agents/agent.ts";
 import { defaultGenerationCap, maxGenerationCap, readGenerationBudget } from "./generation-budget.ts";
 import { revisionReceipt, slicePlanDigest } from "./legacy-slice-revision.ts";
 import type { LegacySlice, Packet } from "./legacy-slices.ts";
@@ -70,7 +71,11 @@ export async function usePlanV2(runDir: string, prior: LegacySlice[], revised: R
   return { slices: [...prefix, ...suffix], firstUnstarted: receipt.completed + 1 };
 }
 
-const usage = z.object({ id: hash, usage: z.object({ rawTokens: counter, cachedInputTokens: counter.default(0) }) });
+const usage = z.union([
+  z.object({ id: hash, recoveredByTakeover: z.literal(true), usage: z.never().optional() }),
+  z.object({ id: hash, takeoverEstimate: takeoverBudgetEstimate, usage: z.never().optional() }),
+  z.object({ id: hash, usage: z.object({ rawTokens: counter, cachedInputTokens: counter.default(0) }), takeoverEstimate: z.never().optional() }),
+]);
 
 /** Bind Plan V2. */
 export async function bindPlanV2(runDir: string, prior: LegacySlice[], revised: Revised, revision: Revision,
@@ -84,7 +89,7 @@ export async function bindPlanV2(runDir: string, prior: LegacySlice[], revised: 
   for (const [index, slice] of prior.slice(0, ledger.completed).entries()) {
     const record = usage.parse(await read(path.join(runDir, "inventory/generation-slices", `${index + 1}.json`)));
     if (slice.id !== record.id) throw new Error("Generation plan revision 2 would replace a completed slice.");
-    if (index < from) continue;
+    if (index < from || !record.usage) continue;
     const { rawTokens, cachedInputTokens } = record.usage;
     totalRaw += rawTokens;
     totalEstimate += slice.estimatedRawTokens;

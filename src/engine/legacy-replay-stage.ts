@@ -1,5 +1,5 @@
 // Runs the existing operator gates before attaching live parity.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { recordReplayDiscovery } from "./legacy-replay-discovery.ts";
 import { crawlTopic, crawlWaiting, readCrawlApproval } from "./legacy-replay-allowlist.ts";

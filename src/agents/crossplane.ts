@@ -1,5 +1,5 @@
 // Implements crossplane.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -8,10 +8,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { Agent, AgentResult, AgentTurn, TurnLimits } from "./agent.ts";
+import { z } from "zod";
+import { admitStandaloneAgentRun, currentAgentRunFence, registerAgentRun, whileAgentRunUnfenced } from "../esb/takeover-fence.ts";
+import { AgentRunQuiescenceUnverified, InterruptedAgentTurn, type Agent, type AgentResult, type AgentTurn, type TurnLimits } from "./agent.ts";
 import { withStructuredSkills, type ReceiptAsset } from "./assets.ts";
 import { publishAssets, removeMountedPrompt, type AssetProjection } from "./mount-assets.ts";
+import { stopAgentRunPod } from "./takeover-pod.ts";
 import { collectWorkspace, stageWorkspace } from "./workspace-transfer.ts";
+import { WorkspaceTakeoverCredentialsDenied } from "./takeover-credentials.ts";
 
 const run = promisify(execFile);
 /** Defines kube Context. */
@@ -21,8 +25,9 @@ export const agentRunApi = "tf4.transforge.io/v1alpha1";
 /** Defines agent Namespace. */
 export const agentNamespace = () => process.env.TF4_AGENT_NAMESPACE ?? "tf4";
 const ephemeral = () => process.env.TF4_AGENT_WORKSPACE === "ephemeral";
+export const localAgentContext = (env = process.env) => z.enum([kubeContext, "kind-tf4-verify"]).parse(env.TF4_AGENT_KIND_CONTEXT ?? kubeContext);
 /** Uses the in-cluster kubeconfig for AKS and the explicit kind context otherwise. */
-export const kubectlContext = () => ephemeral() ? [] : ["--context", kubeContext];
+export const kubectlContext = (env = process.env) => env.TF4_AGENT_WORKSPACE === "ephemeral" ? [] : ["--context", localAgentContext(env)];
 
 /** Resolves the explicitly configured AKS image without falling back to a local image. */
 export function aksAgentImage(image: string, env = process.env) {
@@ -32,6 +37,10 @@ export function aksAgentImage(image: string, env = process.env) {
   return configured;
 }
 const agentUid = 10001;
+export const managedTakeoverAnnotation = "tf4.transforge.io/takeover-managed";
+const appliedAgentRun = z.object({
+  metadata: z.object({ name: z.string(), namespace: z.string(), uid: z.uuid() }),
+});
 
 /** Describes crossplane Options. */
 export interface CrossplaneOptions {
@@ -90,26 +99,29 @@ export function agentRunManifest(options: { name: string; namespace: string; run
   const image = pinned ? aksAgentImage(options.image) : options.image;
   const vncImage = vnc ? (pinned ? aksAgentImage(localVnc) : localVnc) : undefined;
   if (!image || (vnc && !vncImage)) throw new Error("An AKS AgentRun requires pinned agent and display images.");
-  const credentials = ["embedding", "signin-vision"].includes(options.runtime) ? { secretName: "tf4-llm" }
-    : options.runtime === "claude-code" ? { secretName: "tf4-claude" }
-    : options.runtime === "codex" || stagehand ? { secretName: options.secretName ?? "tf4-llm" } : {};
+  const openAiRuntime = ["codex", "embedding", "signin-vision"].includes(options.runtime) || stagehand;
+  const secretName = options.runtime === "claude-code" ? "tf4-claude" : openAiRuntime
+    ? options.secretName ?? process.env.TF4_AGENT_MODEL_SECRET ?? "tf4-llm" : undefined;
+  if (secretName !== undefined && (secretName.length > 253 ||
+    !secretName.split(".").every(label => /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/.test(label))))
+    throw new Error("AgentRun model Secret must be a Kubernetes DNS subdomain.");
   return { apiVersion: agentRunApi, kind: "AgentRun", metadata: { name: options.name, namespace: options.namespace },
     spec: { runtime: options.runtime, image, runDir: options.runDir, timeoutSeconds: options.timeoutSeconds, rawTokenBudget: options.rawTokenBudget,
     ...(ephemeral() && { crossplane: { compositionRef: { name: process.env.TF4_AGENT_COMPOSITION ?? "agentrun-aks-workspace" } } }),
-    ...credentials, ...(stagehand ? { stagehandTargetImage: image,
+    ...(secretName === undefined ? {} : { secretName }), ...(stagehand ? { stagehandTargetImage: image,
       ...(options.vnc ? { stagehandVncTargetImage: image } : {}) } : {}),
     ...(vncImage ? { vncImage } : {}),
       ...(options.assets ? { assetConfigMap: options.assets.name, assetItems: options.assets.items, assetOptional: false } : {}), env: options.env } };
 }
 
-/** Refuses to continue unless the kind-tf4 context and the AgentRun API are ready. */
+/** Refuses to continue unless the selected context and the AgentRun API are ready. */
 export async function preflightCrossplane() {
   try {
     if (ephemeral()) {
       await kubectl(["get", "agentruns.tf4.transforge.io", "-n", agentNamespace(), "-o", "name", "--request-timeout=10s"]);
       return;
     }
-    await run("kubectl", ["config", "get-contexts", kubeContext]);
+    await run("kubectl", ["config", "get-contexts", localAgentContext()]);
     await kubectl(["wait", "xrd/agentruns.tf4.transforge.io", "xrd/agentassets.tf4.transforge.io", "--for=condition=Established", "--timeout=10s"]);
     await kubectl(["wait", "function.pkg.crossplane.io/function-patch-and-transform", "--for=condition=Healthy", "--timeout=10s"]);
   } catch (error) {
@@ -152,7 +164,11 @@ export class CrossplaneRunner {
   private turn = 0;
   constructor(readonly options: CrossplaneOptions, private readonly control = kubectl) {}
 
-  async execute(spec: TurnSpec): Promise<TurnOutcome> {
+  execute(spec: TurnSpec): Promise<TurnOutcome> {
+    return admitStandaloneAgentRun(path.basename(this.options.runDir), () => this.executeTurn(spec));
+  }
+
+  private async executeTurn(spec: TurnSpec): Promise<TurnOutcome> {
     const { runsRoot, runDir } = this.options;
     const patchImage = spec.runtime === "codex" && /^enterprise-wave-\d+-patch-\d+(?:-(?:compile-only|file-scoped))?$/.test(spec.label) ?
       this.options.wavePatchImage : undefined;
@@ -182,30 +198,61 @@ export class CrossplaneRunner {
     if (this.options.fakeScript) writeFileSync(path.join(turnDir, "input/fake-script.mjs"), this.options.fakeScript);
     for (const [name, source] of Object.entries(spec.copies ?? {})) cpSync(source, path.join(turnDir, "input", name), { recursive: true, filter: file =>
       !/(^|\/)(\.git|node_modules)$/.test(file) && (name !== "build" || !/(^|\/)salvaged$/.test(file)) });
-    const name = agentRunName(path.basename(runDir), number);
+    const isolated = ephemeral() && process.env.TF4_TWIN_GATE_EXECUTOR === "kubernetes";
+    const name = agentRunName(`${isolated ? "twin-" : ""}${path.basename(runDir)}`, number);
     const namespace = this.options.namespace ?? agentNamespace();
-    const assets = this.options.assets ? await publishAssets(this.control, runDir, name, namespace, this.options.assets, prompt) : undefined;
+    const assets = this.options.assets ? await publishAssets(this.control, runDir, name, namespace, this.options.assets, prompt, isolated) : undefined;
     const manifest = agentRunManifest({ name, namespace, runtime: spec.runtime, image, runDir: path.relative(runsRoot, turnDir), timeoutSeconds,
       rawTokenBudget: Math.max(1, spec.budget), secretName: this.options.secretName, controllerMode: spec.controllerMode, vnc: spec.vnc, env: {}, assets });
-    await this.control(["apply", "-f", "-"], JSON.stringify(manifest));
+    const uid = await registerAgentRun({ name, namespace }, async registered => {
+      const args = ["apply", "-f", "-"];
+      if (registered) args.push("-o", "json", "--request-timeout=15s");
+      const manifestMetadata = registered ? { ...manifest.metadata, annotations: { [managedTakeoverAnnotation]: "true" } } : manifest.metadata;
+      const response = await this.control(args, JSON.stringify({ ...manifest, metadata: manifestMetadata }));
+      if (!registered) return "";
+      const { metadata } = appliedAgentRun.parse(JSON.parse(response));
+      if (metadata.name !== name || metadata.namespace !== namespace) throw new Error("Applied AgentRun identity changed.");
+      return metadata.uid;
+    });
     const deadline = Date.now() + (timeoutSeconds + 120) * 1000;
-    let phase: string;
     for (;;) {
+      const identity = { name, namespace, uid };
+      const takeover = uid ? await currentAgentRunFence(identity) : undefined;
+      if (takeover) {
+        const proof = await stopAgentRunPod(identity, takeover.requestId, takeover.store, this.control)
+          .catch(error => {
+            if (error instanceof WorkspaceTakeoverCredentialsDenied) throw error;
+            throw new AgentRunQuiescenceUnverified(error);
+          });
+        throw new InterruptedAgentTurn(takeover.requestId, turnDir, proof, spec.workspace);
+      }
       const status = JSON.parse(await this.control(["get", "agentrun", name, "-n", namespace, "-o", "json"])) as { status?: { phase?: string } };
-      phase = status.status?.phase ?? "";
+      const phase = status.status?.phase ?? "";
       writeFileSync(path.join(turnDir, "agentrun.json"), JSON.stringify(status, null, 2));
-      if (phase === "Succeeded" || phase === "Failed") break;
-      if (Date.now() > deadline) { await this.control(["delete", "agentrun", name, "-n", namespace, "--ignore-not-found"]); throw new Error(`Turn ${spec.label} timed out after ${timeoutSeconds} s.`); }
+      if (phase === "Succeeded" || phase === "Failed" || Date.now() > deadline) {
+        const finished = await whileAgentRunUnfenced(async () => {
+          if (phase !== "Succeeded" && phase !== "Failed") {
+            await this.control(["delete", "agentrun", name, "-n", namespace, "--ignore-not-found"]);
+            throw new Error(`Turn ${spec.label} timed out after ${timeoutSeconds} s.`);
+          }
+          const resultFile = path.join(turnDir, "output/result.json"), receiptFile = path.join(turnDir, "output/receipt.json");
+          if (!existsSync(receiptFile) || !existsSync(resultFile)) throw new Error(`Turn ${spec.label} ended ${phase} without result.json and receipt.json (see ${turnDir}).`);
+          const recorded = JSON.parse(readFileSync(receiptFile, "utf8")) as { model?: string; usage: TurnOutcome["usage"] };
+          if (ephemeral() && spec.workspace) await collectWorkspace(spec.workspace, turnDir);
+          const result: TurnOutcome = { turnDir, outputDir: path.join(turnDir, "output"), result: JSON.parse(readFileSync(resultFile, "utf8")),
+            usage: recorded.usage };
+          await this.control(["delete", "agentrun", name, "-n", namespace, "--ignore-not-found", "--wait=false"]);
+          if (assets) await removeMountedPrompt(this.control, assets, namespace);
+          const slot = spec.task.modelSlot === "secondary" ? "secondary" : "primary";
+          const expected = this.options.modelOverrides?.[slot];
+          if (spec.runtime === "codex" && expected && recorded.model !== expected)
+            throw new Error("Codex receipt does not match the selected model.");
+          return result;
+        });
+        if (finished) return finished.result;
+      }
       await new Promise(resolve => setTimeout(resolve, this.options.pollMs ?? 2000));
     }
-    const resultFile = path.join(turnDir, "output/result.json"), receiptFile = path.join(turnDir, "output/receipt.json");
-    if (!existsSync(receiptFile) || !existsSync(resultFile)) throw new Error(`Turn ${spec.label} ended ${phase} without result.json and receipt.json (see ${turnDir}).`);
-    if (ephemeral() && spec.workspace) await collectWorkspace(spec.workspace, turnDir);
-    const outcome: TurnOutcome = { turnDir, outputDir: path.join(turnDir, "output"), result: JSON.parse(readFileSync(resultFile, "utf8")),
-      usage: (JSON.parse(readFileSync(receiptFile, "utf8")) as { usage: TurnOutcome["usage"] }).usage };
-    await this.control(["delete", "agentrun", name, "-n", namespace, "--ignore-not-found", "--wait=false"]);
-    if (assets) await removeMountedPrompt(this.control, assets, namespace);
-    return outcome;
   }
 }
 

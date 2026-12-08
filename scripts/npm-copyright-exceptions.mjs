@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const apache = "Generic Apache-2.0 text, without a named copyright holder for this package.";
 const blueOak = "Generic Blue Oak 1.0.0 text, without a named copyright holder.";

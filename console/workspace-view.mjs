@@ -1,5 +1,5 @@
 // Implements workspace view.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { card, el, runLogs } from "./detail.mjs";
 import { nfrContractPanel } from "./nfr-contract.mjs";
@@ -8,6 +8,53 @@ import { mutationApprovalPanel } from "./mutation-approval.mjs";
 import { replayReviewPanel } from "./replay-review.mjs";
 import { approvalForm, runActionControls, stepEvidence } from "./operator.mjs";
 import { vncPanel } from "./vnc.mjs";
+
+export function workspaceTakeoverControl(summary, start, edit) {
+  if (!summary.workspaceTakeoverAvailable) return;
+  const editor = summary.workspaceEditor;
+  if (editor) {
+    const { requestId, state } = editor;
+    const controls = [];
+    if (state === "ready") {
+      const link = el("a", "Open editor terminal");
+      link.href = `/api/runs/${encodeURIComponent(summary.id)}/workspace-editor/${encodeURIComponent(requestId)}/`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.referrerPolicy = "same-origin";
+      controls.push(link);
+    }
+    if (state === "captured" || state === "ready" || state === "closed") {
+      const button = el("button", state === "captured" ? "Prepare editor" : "Resume");
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try { await edit(state === "captured" ? "open" : "resume", requestId); } finally { button.disabled = false; }
+      });
+      controls.push(button);
+    }
+    const status = {
+      captured: "The original AgentRun stopped and its workspace was captured.",
+      opening: "Preparing the isolated editor.",
+      ready: "Resume closes the editor and records the workspace diff before validation.",
+      closing: "Waiting for proof that the editor stopped.",
+      closed: "The editor stopped. Resume to record the diff and return to validation.",
+      "resume-recorded": "Workspace changes were recorded. The run is returning to validation.",
+    };
+    return card("Workspace takeover", el("p", status[state]), ...controls);
+  }
+  const warning = summary.workspaceTakeoverWarning;
+  const button = el("button", warning ? "Approve verified checkpoint" : "Take over");
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try { await start(warning?.approvalRequestId); } finally { button.disabled = false; }
+  });
+  if (warning) return card("Workspace paused: capture failed", el("p", warning.warning),
+    ...(warning.reason ? [el("p", warning.reason)] : []), ...(warning.approvalRequestId ? [button] : []));
+  return summary.workspaceTakeoverDenial
+    ? card("Last takeover request denied", el("p", summary.workspaceTakeoverDenial), button)
+    : button;
+}
 
 /** Returns workspace Content. */
 export function workspaceContent({ step, current, summary, evidence, session, api, saved, approve, act }) {

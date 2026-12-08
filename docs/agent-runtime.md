@@ -1,5 +1,5 @@
 <!-- Documents agent runtime. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Agent runtime: Docker containers managed by Crossplane
 
@@ -14,6 +14,12 @@ engine ── AgentRun ──> Crossplane ── Object (provider-kubernetes) �
 
 Behind a TLS-inspecting proxy, put the approved CA bundle in the gitignored `infra/kind/ca/corp-ca.pem` before bootstrapping. `up.sh` installs it in the node and adds it to the Crossplane pods' trust bundle, and `images/build.sh` adds it to the images. Without that file, the node and pods use their stock trust bundles.
 
+For an isolated AKS worker, render its composition with
+`node infra/aks/render-agent-workspaces.mjs <stage-image> <composition> <runs-claim> <namespace>`.
+Use the same composition name for the bootstrap ConfigMap and the worker's
+`TF4_AGENT_COMPOSITION`, and set `TF4_AGENT_NAMESPACE` to the rendered namespace.
+The claim, bootstrap ConfigMap, and image pull Secret must exist there.
+
 ## `AgentRun` spec/status
 Spec: `runtime`, `image`, `runDir` (relative to `/tf4-runs`; contains `input/`, `workspace/`, `output/`), `timeoutSeconds`, `rawTokenBudget`, `env`. Only model AgentRuns use `secretName`: Codex, embeddings, and Stagehand use the LLM configuration; Claude Code is bound to `tf4-claude`. Stagehand additionally sets `stagehandTargetImage` for its credential-free target sidecar. Patch-and-transform cannot iterate maps, so the engine writes `env` to `input/env.json` instead of rendering it into the pod. Status: `phase` (`Succeeded`/`Failed`), `startedAt`, `finishedAt`, `succeeded`, `failed`. `exitCode` is declared but not populated: a Job's status does not carry it; `output/result.json` and `receipt.json` are authoritative.
 
@@ -25,6 +31,10 @@ The Job: hostPath mounts (`input` read-only at `/work/input`, `workspace` and `o
 - The agent enforces `RAW_TOKEN_BUDGET` itself (stop, write the receipt, exit non-zero); the engine enforces it again from the receipt.
 - Secrets arrive only as environment variables from the Kubernetes Secret.
 - Set `CODEX_MODEL` for synthesis and optionally `CODEX_SECONDARY_MODEL` for lighter calls. Playbook `agent.models.validation` and `agent.models.summary` accept `primary` or `secondary`; the secondary slot falls back to the primary if unset. Deterministic validator Jobs do not call either model; the validation slot applies to Stagehand advisory calls.
+- Twin generation pins the approved primary and secondary models and uses the
+  primary slot. Its candidate provenance binds the commit to hashes of the raw
+  receipts in the generation run. A replay verifies those hashes and attributes
+  validation receipts to the replay, not to the generation run.
 
 ## Images and runtimes
 `images/agent-codex` (pinned node digest, `@openai/codex` 0.156.1, git; writes a per-run `CODEX_HOME` config from `CODEX_BASE_URL`/`CODEX_MODEL`/`CODEX_API_KEY`; the container is the sandbox so codex runs with its own sandbox bypassed), `images/agent-fake` (deterministic; runs an optional `input/fake-script.mjs` for tests), and `images/agent-claude` (Claude Code 2.1.337). The Claude image takes `ANTHROPIC_API_KEY` and optional `CLAUDE_MODEL` from `tf4-claude`; it reads the versioned mounts and checks raw-token usage at turn completion. It remains disabled in the drawer without credentials. `images/agent-devin` is not available. The playbook's `agent.runtime` and `agent.images` map a runtime id to an image. Build and load with `images/build.sh codex fake claude`.

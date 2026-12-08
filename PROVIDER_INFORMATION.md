@@ -8,8 +8,4 @@
 Provider: Mercedes-Benz Research and Development India Private Limited.
 See the [provider imprint](https://www.mbrdi.co.in/#/contact-us).
 
-## Maintainer contact
-
-Sourab Kanthavar: [sourab.kanthavar@mercedes-benz.com](mailto:sourab.kanthavar@mercedes-benz.com).
-
 For vulnerability reporting, see [SECURITY.md](SECURITY.md).

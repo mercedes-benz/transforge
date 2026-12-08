@@ -1,5 +1,5 @@
 <!-- Documents the AKS candidate verifier. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # AKS candidate verification
 
@@ -18,7 +18,24 @@ The AKS runtime image builds pinned `regctl` and `cosign` binaries alongside
 registry identity permission to push to `transforge4/verified-candidate` and
 read the images and signatures used by verification. Separately, verify that
 nodes on the AKS `agents` pool can pull those images: the worker's registry
-credentials are not passed to the Jobs.
+push credentials are not passed to the Jobs.
+
+On AKS with Kyverno 1.18, create the `transforge4/tf4-verifier-image-pull`
+dockerconfigjson Secret using a separate pull-only token with
+`content/read` and `metadata/read` on the exact configured repositories.
+For source-only conversion these are `transforge4/verifier-builder` and
+`transforge4/agent-verify-packager`. Before enabling deployment or replay,
+qualify the configured PostgreSQL, Flyway, and browser images and add only
+their repositories and `transforge4/verified-candidate` as needed.
+Apply `infra/aks/worker-verifier-image-pull.yaml` first, then
+`infra/aks/worker-verifier-image-pull-generation.yaml`. The generation policy
+clones the pull Secret only when a restricted verifier namespace is created; the
+admission policy adds its reference to their default ServiceAccounts.
+Verify on a fresh namespace with `imagePullPolicy: Always`, without manually
+copying Secrets or setting Job pull credentials. Rotate the source Secret
+before its token expires. Only newly created namespaces receive the rotated
+credential; keep the previous credential valid until existing verifications
+finish. Deleted clones are not repaired. Never reuse the candidate push token.
 
 For an isolated Console and worker, mount the approved private project
 definitions via `TF4_PROJECTS_DIR` rather than including them in the image.

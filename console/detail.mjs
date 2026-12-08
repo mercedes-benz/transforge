@@ -1,5 +1,5 @@
 // Implements detail.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const doc = globalThis.document;
 /** Returns el. */
@@ -168,10 +168,13 @@ export function detail(data, selectedStep) {
     if (!selectedStep || selectedStep.panels.includes(panel)) nodes.push(...children);
   };
   const state = workflow && !["PENDING", "SUCCESS"].includes(workflow.state) ? workflow.state : status?.state ?? workflow?.state ?? "Recorded evidence";
-  const tokens = turns.filter(turn => turn.runtime === "codex" || turn.model).reduce((sum, turn) => sum + (turn.usage?.input ?? 0) + (turn.usage?.output ?? 0), 0);
+  const estimated = data.estimatedTakeoverTokens ?? 0;
+  const measured = turns.filter(turn => turn.runtime === "codex" || turn.model).reduce((sum, turn) => sum + (turn.usage?.input ?? 0) + (turn.usage?.output ?? 0), 0);
+  const tokens = Math.max(data.rawTokens ?? 0, measured + estimated);
   const summary = el("div", undefined, "summary");
   for (const [label, value] of [
     ["Status", state], ["Run raw tokens", `${format(tokens)} / ${format(data.generationBudget?.perRunRawTokens ?? workflow?.budget)}`],
+    ...(estimated ? [["Estimated takeover charge", `${format(estimated)} raw tokens (reserved allowance)`]] : []),
     ["Duration", duration(workflow?.started ? (workflow.finished ?? Date.now()) - workflow.started : undefined)],
     ["Recovery attempts", format(workflow?.retries)], ["Agent jobs", format(turns.length)],
     ["Budget breaker", data.budgetStopped ? "Tripped" : "—"],

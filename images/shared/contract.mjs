@@ -1,5 +1,5 @@
 // Implements contract.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 // Container contract shared by every agent runtime image. Plain ESM, no dependencies.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

@@ -1,5 +1,5 @@
 // Implements nfr evidence.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const shiftJis = [
   { text: "ABC\r\n", hex: "4142430d0a" },

@@ -1,5 +1,5 @@
 <!-- Identifies the project maintainer and how to contact them. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Maintainers
 
@@ -9,4 +9,6 @@ questions and proposals. See [SECURITY.md](SECURITY.md) for private
 vulnerability reporting.
 
 - **Sourab Kanthavar** ([@scarowar](https://github.com/scarowar)) —
-  [maintainer contact](PROVIDER_INFORMATION.md#maintainer-contact).
+  [sourab.kanthavar@mercedes-benz.com](mailto:sourab.kanthavar@mercedes-benz.com).
+- **Badru Prasanth** ([@badpras](https://github.com/badpras)) —
+  [badru.prasanth@mercedes-benz.com](mailto:badru.prasanth@mercedes-benz.com).

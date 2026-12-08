@@ -1,5 +1,5 @@
 // Implements legacy unit.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { LegacyInventory } from "../../modules/legacy-inventory/index.ts";
 import type { Esb } from "../esb/index.ts";
 import { runQueue } from "../esb/run-queue.ts";
+import { unfencedWriter, type WriterAdmission } from "../esb/takeover-fence.ts";
 import { writeJson } from "./fsutil.ts";
 import type { planLegacyInventory } from "./legacy-plan.ts";
 
@@ -79,9 +80,9 @@ export async function draftContext(runDir: string, ordinal: number, unit: string
 }
 
 /** Register Legacy Unit Workflow. */
-export function registerLegacyUnitWorkflow(esb: Esb, runsRoot: () => string) {
+export function registerLegacyUnitWorkflow(esb: Esb, runsRoot: () => string, admit: WriterAdmission = unfencedWriter) {
   return esb.register("tf4.legacy-context-unit", async ({ runId, unit, citations, maxContextTokens }: Input) =>
-    esb.step("verify-cited-context", async () => {
+    esb.step("verify-cited-context", () => admit(runId, "verify-cited-context", async () => {
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$/.test(runId) ||
           !/^[a-z-]+:[0-9a-f]{64}$/.test(unit.id) ||
           !Number.isInteger(maxContextTokens) || maxContextTokens < 1 || maxContextTokens > 16_000)
@@ -97,25 +98,29 @@ export function registerLegacyUnitWorkflow(esb: Esb, runsRoot: () => string) {
       } catch {
         return { id: unit.id, status: "context-blocked" as const, maxContextTokens, totalFiles };
       }
-    }));
+    })));
 }
 
 /** Returns dispatch Legacy Units. */
 export async function dispatchLegacyUnits(esb: Esb, workflow: ReturnType<typeof registerLegacyUnitWorkflow>,
-  runId: string, runDir: string, units: readonly Unit[], nodes: LegacyInventory["nodes"], maxContextTokens: number) {
+  runId: string, runDir: string, units: readonly Unit[], nodes: LegacyInventory["nodes"], maxContextTokens: number,
+  admit: WriterAdmission = unfencedWriter, dispatch: WriterAdmission = unfencedWriter) {
   const citations = new Map(nodes.map(node => [node.id, node.citations]));
   let contextReady = 0;
   for (let offset = 0; offset < units.length; offset += concurrentUnits) {
     const batch = units.slice(offset, offset + concurrentUnits);
-    const children = await Promise.all(batch.map((unit, index) => {
+    const children = await dispatch(runId, `dispatch:context:${offset}`, async () => (await Promise.allSettled(batch.map((unit, index) => {
       const related = [unit.id, ...unit.dependsOn].flatMap(id => citations.get(id) ?? []);
       const distinct = [...new Map(related.map(citation => [JSON.stringify(citation), citation])).values()];
       const childId = `${runId}-context-${offset + index + 1}`;
       return esb.start(workflow, childId, { runId, unit, citations: distinct, maxContextTokens }, runQueue);
+    }))).map(child => {
+      if (child.status === "rejected") throw child.reason;
+      return child.value;
     }));
     const results = await Promise.all(children.map(async child => ({ workflowId: child.id, ...await child.result() })));
-    await esb.step("record-context-receipts", () => Promise.all(results.map((result, index) =>
-      writeJson(path.join(runDir, "inventory", "units", `${offset + index + 1}.json`), result))));
+    await esb.step("record-context-receipts", () => admit(runId, "record-context-receipts", () => Promise.all(results.map((result, index) =>
+      writeJson(path.join(runDir, "inventory", "units", `${offset + index + 1}.json`), result)))));
     contextReady += results.filter(result => result.status === "context-ready").length;
   }
   return contextReady;

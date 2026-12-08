@@ -1,5 +1,5 @@
 // Defines source-oracle audio coverage probes.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 type ProbeStep = { op: string; args: unknown; expect?: Record<string, number | string | boolean> };
 

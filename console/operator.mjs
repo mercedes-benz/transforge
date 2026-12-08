@@ -1,11 +1,11 @@
 // Implements operator.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { card, detail, el, fileUrl, format } from "./detail.mjs";
 
 /** Returns telemetry Header. */
 export function telemetryHeader({ workersActive, runWorkersActive, jobsActive, sample, queueDepth, tokens }, runStatus, turns, expanded, egressIsolation) {
-  const { used, budget, models, byModel, candidateRun } = tokens;
+  const { used, budget, models, byModel, candidateRun, estimatedTakeoverTokens } = tokens;
   const head = el("div", undefined, "telemetry-grid");
   const cell = (title, stat, caption) => {
     const node = el("section");
@@ -40,6 +40,7 @@ export function telemetryHeader({ workersActive, runWorkersActive, jobsActive, s
     spend.append(meter);
   }
   if (byModel["other / unspecified"]) spend.append(el("small", `${format(byModel["other / unspecified"])} other / unspecified`));
+  if (estimatedTakeoverTokens) spend.append(el("small", `${format(estimatedTakeoverTokens)} estimated raw tokens charged for interrupted turns (reserved allowance)`));
   const detail = el("details", undefined, "token-details");
   detail.open = !!expanded;
   detail.append(el("summary", "Turn usage"));

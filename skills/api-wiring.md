@@ -5,7 +5,7 @@ trigger: Use when implementing an endpoint or responding to route, dispatch or c
 ---
 
 <!--
-SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 SPDX-License-Identifier: EPL-2.0
 -->
 

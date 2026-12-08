@@ -1,5 +1,5 @@
 # Configures composition.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
@@ -58,7 +58,15 @@ spec:
                             - { name: target-scratch, emptyDir: { sizeLimit: 4Gi } }
             patches:
               - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name, transforms: [{ type: string, string: { type: Format, fmt: "%s-job" } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.uid, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[tf4.transforge.io/agentrun-uid]" }
+              - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.metadata.uid, toFieldPath: status.jobUid }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.timeoutSeconds, toFieldPath: spec.forProvider.manifest.spec.activeDeadlineSeconds }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.quiesceRequest
+                toFieldPath: spec.forProvider.manifest.spec.suspend
+                transforms:
+                  - { type: string, string: { type: Format, fmt: "%.0strue" } }
+                  - { type: convert, convert: { toType: bool } }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.image, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].image" }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.runtime, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[tf4.transforge.io/runtime]" }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.secretName, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].envFrom[0].secretRef.name", policy: { fromFieldPath: Optional } }
@@ -160,5 +168,5 @@ spec:
               - type: ToCompositeFieldPath
                 fromFieldPath: "status.atProvider.manifest.status.conditions[0].type"
                 toFieldPath: status.phase
-                transforms: [{ type: map, map: { Complete: Succeeded, Failed: Failed, SuccessCriteriaMet: Succeeded, FailureTarget: Failed }}]
+                transforms: [{ type: map, map: { Complete: Succeeded, Failed: Failed, SuccessCriteriaMet: Succeeded, FailureTarget: Failed, Suspended: Quiescing }}]
                 policy: { fromFieldPath: Optional }

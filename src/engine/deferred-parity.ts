@@ -1,5 +1,5 @@
 // Binds the deferred live parity and promotion gates to one frozen commit.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import path from "node:path";
 import { git, writeJson } from "./fsutil.ts";

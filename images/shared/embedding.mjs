@@ -1,5 +1,5 @@
 // Implements embedding.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { writeFileSync } from "node:fs";
 import { dirs, readPrompt, readTask, writeOutputs } from "./contract.mjs";

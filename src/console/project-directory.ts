@@ -1,5 +1,5 @@
 // Resolves operator-provided project definitions alongside the bundled examples.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import path from "node:path";
 import { containedFile } from "./artifacts.ts";

@@ -1,5 +1,5 @@
 // Implements onboarding.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { open, readdir, realpath, unlink } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
 import { agentDefinitions } from "../agents/assets.ts";
-import { aksAgentImage, kubeContext } from "../agents/crossplane.ts";
+import { aksAgentImage, localAgentContext } from "../agents/crossplane.ts";
 import { loadTwinProject, twinProjectSchema } from "../engine/twin-generation.ts";
 import { models, newRunOptions, projectLaunch } from "../engine/run-options.ts";
 import { loadPlaybook } from "../playbook/schema.ts";
@@ -153,7 +153,7 @@ export async function launchAgent(repo: string) {
 async function inspectKindImage(node: string, image: string) {
   const label = await exec("docker", ["inspect", "--type", "container", "--format",
     '{{index .Config.Labels "io.x-k8s.kind.cluster"}}', node], { timeout: 5000 });
-  if (label.stdout.trim() !== "tf4") return false;
+  if (label.stdout.trim() !== localAgentContext().slice("kind-".length)) return false;
   const { stdout } = await exec("docker", ["exec", node, "crictl", "inspecti", image], { timeout: 5000 });
   const { status } = z.object({ status: z.object({ repoTags: z.array(z.string()).nullish(),
     repoDigests: z.array(z.string()).nullish() }) }).parse(JSON.parse(stdout));
@@ -162,7 +162,7 @@ async function inspectKindImage(node: string, image: string) {
 
 /** Returns runtime Image Ready. */
 export async function runtimeImageReady(image: string, readNodes = async () =>
-  (await exec("kubectl", ["--context", kubeContext, "get", "nodes", "-o", "json"], { timeout: 5000 })).stdout,
+  (await exec("kubectl", ["--context", localAgentContext(), "get", "nodes", "-o", "json"], { timeout: 5000 })).stdout,
   inspect = inspectKindImage) {
   try {
     const nodes = z.object({ items: z.array(z.object({
@@ -172,8 +172,9 @@ export async function runtimeImageReady(image: string, readNodes = async () =>
       .parse(JSON.parse(await readNodes()));
     if (nodes.items.some(node => node.status.images?.some(item => item.names?.includes(image) || item.names?.includes(`docker.io/${image}`)))) return true;
     if (!/^(?:docker\.io\/)?tf4\/agent-[a-z0-9-]+(?::\d+\.\d+\.\d+|@sha256:[a-f0-9]{64})$/.test(image)) return false;
+    const nodeName = new RegExp(`^${localAgentContext().slice("kind-".length)}-(?:control-plane|worker)\\d*$`);
     const truncated = nodes.items.flatMap(node => node.status.images?.length === 50 &&
-      node.metadata && /^tf4-(?:control-plane|worker)\d*$/.test(node.metadata.name) ? [node.metadata.name] : []);
+      node.metadata && nodeName.test(node.metadata.name) ? [node.metadata.name] : []);
     return (await Promise.all(truncated.map(name =>
       inspect(name, image.startsWith("docker.io/") ? image : `docker.io/${image}`).catch(() => false)))).some(Boolean);
   } catch { return false; }

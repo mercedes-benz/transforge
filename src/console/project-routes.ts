@@ -1,8 +1,9 @@
 // Handles project configuration and run launch requests.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import type { IncomingMessage } from "node:http";
 import { z } from "zod";
+import { models } from "../engine/run-options.ts";
 import { runDirectory, runId } from "./artifacts.ts";
 import { canAct, type Identity } from "./auth.ts";
 import { getLegacyDecisions, legacyDecisionUpdate, saveLegacyDecisions } from "./legacy-decisions.ts";
@@ -35,6 +36,8 @@ async function launchRun(req: IncomingMessage, user: Identity,
   const [selection, agent] = await Promise.all([matchingLaunch(repo, projectId, playbookId, env.TF4_PROJECTS_DIR), launchAgent(repo)]);
   if (!oldApplicationUrl || !selection)
     return [400, { error: "Choose a matching project and playbook and an allowlisted Old Application URL." }];
+  if (selection.kind === "twin" && (options.primary !== models.primary || options.secondary !== models.secondary))
+    return [400, { error: "Use the primary generation model and secondary validation model for twin runs." }];
   if (options.operator?.computeProfile === "cloud-burst")
     return [503, { error: "The cloud-burst worker is not ready. Choose dev-local." }];
   if (selection.target?.startsWith("https://") && !permittedTarget(selection.target, env))

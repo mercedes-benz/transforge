@@ -1,5 +1,5 @@
 // Declares types for guards and combat.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 type Combatant = {
   x: number; row: number; room: number; facing: 'left' | 'right'; alive: boolean; sword: number; frameRef: number;

@@ -5,7 +5,7 @@ trigger: Use for Java generation or repair under the Struts-to-Spring playbook.
 ---
 
 <!--
-SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 SPDX-License-Identifier: EPL-2.0
 -->
 

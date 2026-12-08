@@ -1,5 +1,5 @@
 -- Implements 10 domain graph.
--- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 -- SPDX-License-Identifier: EPL-2.0
 \set ON_ERROR_STOP on
 BEGIN;

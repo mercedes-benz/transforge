@@ -1,5 +1,5 @@
 // Implements claude.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";

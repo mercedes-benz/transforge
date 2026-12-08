@@ -1,11 +1,11 @@
 // Implements console.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { el } from "./detail.mjs";
 import { launcher } from "./onboarding.mjs";
 import { telemetryHeader } from "./operator.mjs";
 import { currentWorkspaceStep, stepHeading, stepRoute, workspaceRail, workspaceSteps } from "./workspace-steps.mjs";
-import { workspaceContent, workspaceInspector } from "./workspace-view.mjs";
+import { workspaceContent, workspaceInspector, workspaceTakeoverControl } from "./workspace-view.mjs";
 import { signInVerified, updateSignInVerdict } from "./vnc.mjs";
 
 const doc = globalThis.document;
@@ -103,18 +103,20 @@ function renderStep(force) {
     });
     rail.replaceChildren(...(entries.length ? entries : [el("p", "No step metadata recorded for this workflow.")]));
   }
-  const key = JSON.stringify([summary.id, summary.stateVersion, summary.availableActions, summary.vncAvailable,
+  const key = JSON.stringify([summary.id, summary.stateVersion, summary.availableActions, summary.workspaceTakeoverAvailable,
+    summary.workspaceTakeoverWarning, summary.workspaceTakeoverDenial, summary.workspaceEditor, summary.vncAvailable,
     summary.vncRecovering, Boolean(summary.legacySignIn?.probe), summary.parityEngines, step?.id]);
   updateSignInVerdict(target.dataset.run === summary.id && target.querySelector(".signin-verdict"), summary.legacySignIn,
     signInVerified(summary));
   if (!force && (key === lastPanel || (step?.id !== "signin" && summary.runStatus !== "ready" && summary.id === target.dataset.run &&
     step?.id === target.dataset.step &&
-    target.dataset.vncRecovering === String(Boolean(summary.vncRecovering)) &&
+    target.dataset.workspaceEditor === (summary.workspaceEditor?.state ?? "") && target.dataset.vncRecovering === String(Boolean(summary.vncRecovering)) &&
     (target.contains(doc.activeElement) || target.querySelector("details[open]") ||
       inspector.contains(doc.activeElement) || inspector.querySelector(".vnc-panel[open]"))))) return;
   target.dataset.run = summary.id;
   target.dataset.step = step?.id ?? "";
   target.dataset.vncRecovering = String(Boolean(summary.vncRecovering));
+  target.dataset.workspaceEditor = summary.workspaceEditor?.state ?? "";
   lastPanel = key;
   const root = `/api/runs/${encodeURIComponent(summary.id)}`;
   const saved = () => {
@@ -151,7 +153,20 @@ function renderStep(force) {
   const heading = step && stepHeading(step, steps.indexOf(step), steps.length);
   const progress = feedback && step && el("section", undefined, "run-progress");
   if (progress) feedback.renderRunProgress(progress, summary, steps, step);
-  target.replaceChildren(...[heading, progress, content].filter(Boolean));
+  const takeover = workspaceTakeoverControl(summary, async requestId => {
+    try {
+      await api(requestId ? `${root}/workspace-takeover-checkpoint` : `${root}/workspace-takeover`, requestId ? { requestId } : {});
+      if (summary.id === selected) message(requestId ? "Verified checkpoint approved for replay." : "Quiescing the AgentRun for workspace takeover.");
+    } catch (error) {
+      if (summary.id === selected) message(error.message, true);
+    }
+  }, async (action, requestId) => {
+    try {
+      await api(`${root}/workspace-editor-${action}`, { requestId });
+      if (summary.id === selected) await saved();
+    } catch (error) { if (summary.id === selected) message(error.message, true); }
+  });
+  target.replaceChildren(...[heading, progress, takeover, content].filter(Boolean));
   const open = new Set([...inspector.querySelectorAll("details[open]")].map(item => item.className));
   inspector.replaceChildren(...workspaceInspector(summary, evidence, step, session, act, open));
 }

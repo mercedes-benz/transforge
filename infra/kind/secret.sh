@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Implements secret.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 # Creates the tf4-llm Secret from CODEX_* in the environment or .env.local.
 set -euo pipefail

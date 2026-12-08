@@ -1,5 +1,5 @@
 # Configures azure.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 # Copy to azure.local and export only operator-reviewed values. Credentials belong in a secret manager.
 TF4_AZURE_SUBSCRIPTION=

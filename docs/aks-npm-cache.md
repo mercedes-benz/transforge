@@ -1,5 +1,5 @@
 <!-- Describes the optional AKS npm proxy and offline npm cache proof. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # AKS npm cache
 

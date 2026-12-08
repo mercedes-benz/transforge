@@ -1,5 +1,5 @@
 // Implements loose floors.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 // CTRL.S:CHECKPRESS and MOVER.S:BREAKLOOSE1/animfloor. A required floor only
 // wiggles; the detaching transition starts at 1, and reaches Ffalling = 10.

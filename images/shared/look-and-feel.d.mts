@@ -1,5 +1,5 @@
 // Declares types for visual checks.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 type Scores = { ssim: number; dom: number; cssLayout: number };
 type Frame = { nodes: { tag: string; parent?: string; role: string | null; rect: [number, number, number, number]; style: string }[];

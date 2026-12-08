@@ -1,5 +1,5 @@
 // Serves the Console UI and authenticated workflow APIs.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { createServer } from "node:http";
 import path from "node:path";
@@ -24,6 +24,8 @@ import { runConsole } from "./server-main.ts";
 import { catalog, runRuntime, timeline, workflows } from "./runtime.ts";
 import { site } from "./site.ts";
 import { approveVersionedRun, runSummary, serializeSummary } from "./summary.ts";
+import { editorProxy } from "./takeover-editor-proxy.ts";
+import { canStartTakeover, takeoverCaptureWarning, takeoverRoute } from "./takeover-route.ts";
 import { vncAllowedOrigins, vncDisplay, vncOriginAllowed, vncUpgrade } from "./vnc.ts";
 export { actor } from "./auth.ts";
 const approval = z.strictObject({ reason: z.string().trim().min(1).max(500), stateVersion: z.string().max(64).optional() });
@@ -46,6 +48,14 @@ export async function startConsole(env = process.env, listenPort?: number) {
   const port = listenPort ?? portSchema.parse(env.TF4_CONSOLE_PORT ?? "18306");
   const verifier = await loadConsoleVerifier(runs);
   const runtime = runRuntime(repo, runs, twinDrivers, verifier);
+  const takeoverEnabled = env.TF4_WORKSPACE_TAKEOVER_FENCE === "1" && env.TF4_CONSOLE_WORKSPACE_TAKEOVER === "1";
+  const editorOrigin = takeoverEnabled && auth.mode === "oidc" && env.TF4_CONSOLE_PUBLIC_URL
+    ? new URL(env.TF4_CONSOLE_PUBLIC_URL).origin : undefined;
+  const takeover = takeoverRoute(repo, takeoverEnabled, auth,
+    editorOrigin && env.TF4_WORKSPACE_EDITOR_IMAGE && env.TF4_CONSOLE_NAMESPACE
+      ? { runs, origin: editorOrigin, image: env.TF4_WORKSPACE_EDITOR_IMAGE, consoleNamespace: env.TF4_CONSOLE_NAMESPACE }
+      : undefined);
+  const workspaceEditor = editorOrigin && takeover.lifecycle ? editorProxy(editorOrigin, takeover.editorTarget) : undefined;
   const projects = { repo, runs, env, profiles, verifier, start: runtime.start };
   const metrics = jobMetrics();
   let cached: { time: number; reports: ReturnType<typeof reportList> } | undefined;
@@ -66,6 +76,7 @@ export async function startConsole(env = process.env, listenPort?: number) {
       if (asset && req.method === "GET" && (user || auth.mode === "oidc"))
         return await sendFile(res, path.join(repo, "console", asset[0]), asset[1]);
       if (!user) return send(res, 401, { error: "Sign in to access console data." });
+      if (await workspaceEditor?.http(req, res)) return;
       if (req.method === "GET" && /^\/novnc\/(core|vendor)\/[a-zA-Z0-9/_-]+(?:\.[a-zA-Z0-9_-]+)*\.js$/.test(url.pathname)) {
         const file = await containedFile(path.join(repo, "node_modules", "@novnc", "novnc"), url.pathname.slice("/novnc/".length));
         if (!file) return send(res, 404, { error: "Not found." });
@@ -91,6 +102,10 @@ export async function startConsole(env = process.env, listenPort?: number) {
       if (!url.pathname.startsWith("/api/runs/") || extra !== undefined || !parsedId.success)
         return send(res, 404, { error: "Not found." });
       const id = parsedId.data;
+      const editorAction = action && await takeover.lifecycle?.action(req, action, id);
+      if (editorAction) return send(res, ...editorAction);
+      const workspace = await takeover.start(req, action, id);
+      if (workspace) return send(res, ...workspace);
       const command = await runActionRoute(req, action, user, { repo, runs, id, runtime });
       if (command) return send(res, ...command);
       if (action === "approve" && req.method === "POST" && !canAct(user, "approve"))
@@ -140,8 +155,12 @@ export async function startConsole(env = process.env, listenPort?: number) {
           ? await runtime.availableActions(id, root, state.state, summary.stateVersion).catch(() => []) : [];
         const display = env.TF4_BROWSER_VNC === "1" && env.TF4_CONSOLE_PUBLIC_URL !== "" && canAct(user, "launch") ?
           await vncDisplay(id).catch(() => undefined) : undefined;
+        const workspaceTakeoverAvailable = await canStartTakeover(req, state, takeoverEnabled, auth);
         return res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" })
-          .end(serializeSummary({ ...summary, playbookId, availableActions,
+          .end(serializeSummary({ ...summary, playbookId, availableActions, workspaceTakeoverAvailable,
+            workspaceTakeoverWarning: root && workspaceTakeoverAvailable ? await takeoverCaptureWarning(root) : undefined,
+            workspaceEditor: root && workspaceTakeoverAvailable ? await takeover.lifecycle?.status(req, id, root) : undefined,
+            workspaceTakeoverDenial: workspaceTakeoverAvailable ? await takeover.denial(id) : undefined,
             vncAvailable: display?.state === "ready", vncRecovering: display?.state === "recovering",
             legacySignIn: session && canAct(user, "launch") ? { probe: session.probe, attestation: session.attestation } : undefined }));
       }
@@ -161,8 +180,18 @@ export async function startConsole(env = process.env, listenPort?: number) {
     if (env.TF4_BROWSER_VNC !== "1") return false;
     return vncOriginAllowed(origin, extraVncOrigins, auth.mode === "local", server.address(),
       env.TF4_CONSOLE_PUBLIC_URL ? new URL(env.TF4_CONSOLE_PUBLIC_URL).origin : undefined);
+  }, undefined, undefined, undefined, undefined, (req, socket, head) => {
+    if (!workspaceEditor?.matches(req)) return false;
+    workspaceEditor.upgrade(req, socket, head);
+    return true;
   });
-  server.on("close", () => { stopVnc(); void Promise.allSettled([runtime.shutdown(), metrics.close()]); });
+  let reconciling = false;
+  const editorExpiry = takeoverEnabled ? setInterval(() => {
+    if (reconciling) return;
+    reconciling = true;
+    void takeover.reconcileEditors().catch(() => {}).finally(() => { reconciling = false; });
+  }, 5000).unref() : undefined;
+  server.on("close", () => { clearInterval(editorExpiry); stopVnc(); workspaceEditor?.close(); void Promise.allSettled([runtime.shutdown(), metrics.close()]); });
   if (env.TF4_CONSOLE_RECOVER_WORKER === "1")
     server.once("listening", () => {
       void runtime.launchWorker().then(() => console.log("Local DBOS worker ready."))

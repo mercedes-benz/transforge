@@ -1,11 +1,11 @@
 // Implements metrics.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Pool } from "pg";
 import { z } from "zod";
-import { kubeContext } from "../agents/crossplane.ts";
+import { localAgentContext } from "../agents/crossplane.ts";
 import { defaultDatabaseUrl, runtimeDatabaseMigrations } from "../esb/dbos.ts";
 
 const exec = promisify(execFile);
@@ -50,7 +50,7 @@ export function quantity(value: string, units: "cpu" | "memory") {
 }
 
 async function kubeText(args: string[]) {
-  return (await exec("kubectl", ["--context", kubeContext, ...args], { timeout: 5000, maxBuffer: 4_000_000 })).stdout;
+  return (await exec("kubectl", ["--context", localAgentContext(), ...args], { timeout: 5000, maxBuffer: 4_000_000 })).stdout;
 }
 
 async function kube(args: string[]) {

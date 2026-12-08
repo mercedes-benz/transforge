@@ -1,5 +1,5 @@
 # Prepares the isolated worker's read-only, prepopulated npm cache mount.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 apiVersion: apps/v1
 kind: Deployment

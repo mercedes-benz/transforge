@@ -1,15 +1,17 @@
 // Implements auth.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { jwtVerify, SignJWT } from "jose";
 import * as oidc from "openid-client";
 import { z } from "zod";
+import { oidcEntitlements, projectAdminAuthorization, projectAdminGrant } from "./project-admin-auth.ts";
 
 const role = z.enum(["viewer", "operator", "approver", "admin"]);
 const identity = z.object({ subject: z.string().min(1).max(128), name: z.string().min(1).max(128),
   role, mode: z.enum(["oidc", "local", "gateway"]) });
+const sessionIdentity = identity.extend({ projectAdmin: projectAdminGrant.optional() });
 /** Authenticated identity used by Console routes. */
 export type Identity = z.infer<typeof identity>;
 const gatewayUser = z.string().regex(/^[a-zA-Z0-9._@-]{1,128}$/);
@@ -24,11 +26,7 @@ const orderedRoles = ["admin", "approver", "operator", "viewer"] as const;
 
 /** Selects the highest Console role explicitly mapped to an IdP entitlement. */
 export function mappedOidcRole(claims: Record<string, unknown>, names: string[], mapping: z.infer<typeof roleMap>) {
-  const entitlements = new Set(names.flatMap(name => {
-    const value = claims[name];
-    return (Array.isArray(value) ? value : [value]).flatMap(entry =>
-      typeof entry === "string" ? entry.split(/[\s,;]+/).filter(Boolean).map(item => item.toUpperCase()) : []);
-  }));
+  const entitlements = oidcEntitlements(claims, names);
   return orderedRoles.find(value => mapping[value]?.some(item => entitlements.has(item.toUpperCase())));
 }
 
@@ -75,6 +73,8 @@ export function consoleAuth(env: NodeJS.ProcessEnv) {
     .filter(value => claimName.safeParse(value).success),
     "roles", "groups", "authorization_group", "entitlement_group"])];
   const mapping = requireEntitlement ? roleMap.parse(JSON.parse(env.TF4_CONSOLE_OIDC_ROLE_MAP ?? "{}")) : undefined;
+  const projectAdmins = projectAdminAuthorization(env.TF4_CONSOLE_OIDC_PROJECT_ADMIN_MAP, roleClaims);
+  if (projectAdmins.enabled && !issuer) throw new Error("Workspace project-admin mappings require OIDC authentication.");
   if (requireEntitlement && (bypass || !issuer || !clientSecret || !env.TF4_CONSOLE_OIDC_CLIENT_ID ||
     !Object.values(mapping ?? {}).some(entries => entries.length > 0)))
     throw new Error("Invalid enterprise OIDC entitlement configuration.");
@@ -118,6 +118,11 @@ export function consoleAuth(env: NodeJS.ProcessEnv) {
     const user = actor(req.headers, false, gatewayToken);
     if (user) return { subject: user, name: user, role: gatewayRole, mode };
   };
+  const authenticateProjectAdmin = async (req: IncomingMessage, project: string): Promise<Identity | undefined> => {
+    if (mode !== "oidc" || !projectAdmins.enabled) return;
+    const session = await read(req, sessionCookie, "session", sessionIdentity);
+    if (session?.mode === "oidc" && projectAdmins.allows(project, session.projectAdmin)) return identity.parse(session);
+  };
   async function route(req: IncomingMessage, res: ServerResponse, url: URL) {
     if (mode !== "oidc" || !base || !callback) return false;
     if ((url.pathname === "/auth/login" || url.pathname === "/api/auth/login") && req.method === "GET") {
@@ -143,16 +148,20 @@ export function consoleAuth(env: NodeJS.ProcessEnv) {
         const claims = tokens.claims();
         const roles = z.array(z.string()).catch([]).parse(claims?.tf4_roles);
         let granted = orderedRoles.find(value => roles.includes(value)) ?? "viewer";
-        if (mapping) {
+        let entitlementClaims = { ...claims };
+        if (mapping || projectAdmins.enabled) {
           if (!claims?.sub) throw new Error("Missing OIDC subject");
           const userInfo = tokens.access_token && cfg.serverMetadata().userinfo_endpoint
             ? await oidc.fetchUserInfo(cfg, tokens.access_token, claims.sub).catch(() => undefined) : undefined;
-          const entitlement = mappedOidcRole({ ...claims, ...userInfo }, roleClaims, mapping);
+          entitlementClaims = { ...claims, ...userInfo };
+        }
+        if (mapping) {
+          const entitlement = mappedOidcRole(entitlementClaims, roleClaims, mapping);
           if (!entitlement) throw new Error("No mapped OIDC entitlement");
           granted = entitlement;
         }
-        const user = identity.parse({ subject: claims?.sub, name: claims?.preferred_username ?? claims?.sub,
-          role: granted, mode });
+        const user = sessionIdentity.parse({ subject: claims?.sub, name: claims?.preferred_username ?? claims?.sub,
+          role: granted, mode, projectAdmin: projectAdmins.grant(entitlementClaims) });
         const duration = Math.min(3600, (claims?.exp ?? 0) - Math.floor(Date.now() / 1000));
         if (duration <= 0) throw new Error("Expired identity");
         res.setHeader("Set-Cookie", [cookie(flowCookie, "", 0), cookie(sessionCookie, await sign("session", user, duration), duration)]);
@@ -167,5 +176,5 @@ export function consoleAuth(env: NodeJS.ProcessEnv) {
     }
     return false;
   }
-  return { authenticate, mode, route };
+  return { authenticate, authenticateProjectAdmin, mode, route };
 }

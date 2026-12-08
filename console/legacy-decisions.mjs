@@ -1,5 +1,5 @@
 // Implements legacy decisions.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const lines = text => text.split("\n").filter(line => line.trim()).map(line => line.split("\t"));
 

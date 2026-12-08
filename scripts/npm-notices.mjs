@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -51,7 +51,7 @@ function readEvidence(dir) {
   return [...notices, ...readmes];
 }
 
-export function collectNotices(source, allowed = exceptions) {
+function collectEntries(source, allowed = exceptions) {
   const root = realpathSync(source);
   const lock = json(join(root, "package-lock.json"));
   if (![2, 3].includes(lock.lockfileVersion) || !lock.packages || typeof lock.packages !== "object") {
@@ -80,24 +80,50 @@ export function collectNotices(source, allowed = exceptions) {
     const reason = Object.hasOwn(allowed, id) ? allowed[id] : undefined;
     if (!copyrights.length && !reason) errors.add(`${id}: no shipped copyright statement (${files.map(([name]) => name).join(", ") || "no notice files"})`);
     if (copyrights.length && reason) errors.add(`${id}: remove stale copyright exception`);
+    const copyright = copyrights.length ? copyrights : [`Not found in the distribution: ${reason}`];
     const entry = [
       `=== ${id} ===`, `License: ${declared}`, "Copyright:",
-      ...(copyrights.length ? copyrights : [`Not found in the distribution: ${reason}`]),
+      ...copyright,
       ...files.flatMap(([name, text]) => [`--- ${name} ---`, text.trimEnd()]),
     ].join("\n");
     const previous = packages.get(id);
-    if (previous && previous !== entry) errors.add(`${id}: conflicting evidence across installations`);
-    packages.set(id, entry);
+    if (previous && previous.entry !== entry) errors.add(`${id}: conflicting evidence across installations`);
+    packages.set(id, { id, declared, copyright, entry });
   }
   if (errors.size) throw new Error([...errors].sort().join("\n"));
   return [...packages.keys()].sort().map(id => packages.get(id));
 }
 
+export function collectNotices(source, allowed = exceptions) {
+  return collectEntries(source, allowed).map(({ entry }) => entry);
+}
+
+function markdown(notices) {
+  const cell = text => text.replace(/[&<>`|\\]/g, character => `&#${character.charCodeAt(0)};`);
+  return [
+    "<!-- Generated npm dependency notices; see CONTRIBUTING.md for regeneration. -->",
+    "<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Merce" +
+      "des-Benz Research and Development India Private Limited -->",
+    "<!-- SPDX-License-Identifier: EPL-2.0 -->",
+    "# Third-party notices",
+    "",
+    "License and copyright evidence for root npm packages installed on Linux x64. Other",
+    "platforms and distributions may include different packages. Run `npm run --silent",
+    "notices:npm` to review the full shipped license text and evidence on your platform.",
+    "",
+    "| Package | License | Copyright evidence |",
+    "| --- | --- | --- |",
+    ...notices.map(({ id, declared, copyright }) => `| ${cell(id)} | ${cell(declared)} | ${copyright.map(cell).join("<br>")} |`),
+    "",
+  ].join("\n");
+}
+
 if (process.argv[1] && relative(resolve(process.argv[1]), fileURLToPath(import.meta.url)) === "") {
   try {
     const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-    const notices = collectNotices(root);
-    process.stdout.write(`License notices for installed npm dependencies\n\n${notices.join("\n\n")}\n`);
+    const notices = collectEntries(root);
+    process.stdout.write(process.argv[2] === "--markdown" ? markdown(notices) :
+      `License notices for installed npm dependencies\n\n${notices.map(({ entry }) => entry).join("\n\n")}\n`);
     process.stderr.write(`Checked license and copyright evidence for ${notices.length} npm package versions.\n`);
   } catch (error) {
     process.stderr.write(`${error.message}\n`);

@@ -1,5 +1,5 @@
 // Generates and validates incremental candidate slices from legacy source.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { cp, lstat, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { z } from "zod";
 import { iterationDecision, repeatedFailures } from "../../modules/decision-rules/index.ts";
 import { AgentStepLimitExceeded, type Agent, type AgentBudget } from "../agents/agent.ts";
 import { renderPrompt, renderPromptV2 } from "../agents/assets.ts";
+import { restoreWorkspaceArchive } from "../agents/workspace-transfer.ts";
 import type { BuildDiagnostic } from "../checks/build-diagnostics.ts";
 import { mavenCacheCatalog } from "../checks/maven-cache.ts";
 import { npmCacheCatalog } from "../checks/npm-cache.ts";
@@ -25,14 +26,15 @@ import { fileScopedRepair, type WaveProofRepair } from "./legacy-wave-repair.ts"
 import type { LockedNfrRules } from "./nfr-contract.ts";
 import type { readNfrRevision, resolveNfrRevision } from "./nfr-contract-revision.ts";
 import type { retainCandidate } from "./publish-target.ts";
+import { checkpointSlice, checkpointWave, replayableDraft, type DraftReplay } from "./takeover-replay.ts";
+import { retainVerifiedTakeoverCheckpoint, takeoverStep, type RecoveredTakeover } from "./takeover-step.ts";
 import type { Stage } from "./types.ts";
 const waveSize = 8;
 type Wave = { throughSlice: number; round: number; candidateSha: string; completedUnits: ReadonlySet<string> };
-type DraftStage = Pick<Stage, "run" | "assets"> & {
-  retainCandidate?: (step: string, sha: string) => ReturnType<typeof retainCandidate>;
-};
-/** Generates a candidate draft and validates each wave before publication. */
-export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDir: string, plan: SlicePlan, rules: LockedNfrRules,
+type DraftStage = Pick<Stage, "run" | "assets"> & Partial<Pick<Stage, "esb">> &
+  { retainCandidate?: (step: string, sha: string) => ReturnType<typeof retainCandidate> };
+export const generateLegacyDraft = replayableDraft(draftAttempt);
+async function draftAttempt(replay: DraftReplay | undefined, stage: DraftStage, agent: Agent, runDir: string, plan: SlicePlan, rules: LockedNfrRules,
   gate: (round: number, buildDir: string, canMutate: (action: string) => boolean) =>
     Promise<{ failures: string[]; patchable: boolean; allowParityPending?: boolean; candidateSha?: string }>,
   loop: { maxConvertIterations: number; stagnationWindow?: number }, budget: number, architecture?: ArchitectureContract,
@@ -41,8 +43,8 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
   checkpoint?: (wave: Wave) => Promise<{ failures: string[]; implicated?: string[]; compilation?: BuildDiagnostic[]; proofRepairs?: WaveProofRepair[] }>,
   revision?: ReturnType<typeof resolveNfrRevision> & { provision: () => Promise<void>;
     recorded?: NonNullable<Awaited<ReturnType<typeof readNfrRevision>>> }) {
-  const target = path.join(runDir, "target");
-  const drafts = path.join(runDir, "enterprise-drafts");
+  const target = path.join(runDir, "target"), drafts = path.join(runDir, "enterprise-drafts");
+  const retain = (step: string, sha: string) => stage.retainCandidate?.(replay ? `${step}-replay-${replay.requestId}` : step, sha);
   const splitBudget = adaptiveBudget && "perTurnRawCeiling" in adaptiveBudget.settings ? adaptiveBudget.settings.perTurnRawCeiling : undefined;
   async function mountRevision(input: string) {
     if (!revision) return;
@@ -51,7 +53,7 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
   const revisionInstructions = revision ?
     "\n" + await legacyPromptFragment("legacy-revision-v2", stage.assets) : "";
   async function turn(label: string, prompt: string, modelSlot: "primary" | "secondary", input?: string, id?: string,
-    related?: ReadonlySet<string>, wavePatch: boolean | "compile-only" = false, focused = false, writable?: string[]) {
+    related?: ReadonlySet<string>, wavePatch: boolean | "compile-only" = false, focused = false, writable?: string[], recovered?: RecoveredTakeover) {
     if (wavePatch === "compile-only") prompt = await appendCompileChecklist(prompt, stage.assets);
     const base = git(target, ["rev-parse", "HEAD"]);
     await mkdir(drafts, { recursive: true });
@@ -71,16 +73,17 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
         await cp(from, path.join(draft, name), { recursive: true });
       }
     }
-    const result = await agent.run({ label, cwd: draft, prompt, modelSlot,
+    if (recovered) await restoreWorkspaceArchive(draft, recovered.archive, recovered.sha256);
+    const result = !recovered && await agent.run({ label, cwd: draft, prompt, modelSlot,
       ...(input && { inputs: { contract: path.join(input, "contract"), legacy: path.join(input, "legacy"),
         ...(context && { candidate: context }) } }) },
     { perTurnRawTokens: budget }).catch(error => {
       if (!focused || !(error instanceof AgentStepLimitExceeded)) throw error;
     });
-    if (!result) return base;
-    const { usage, stoppedForBudget, stoppedForStepLimit } = result;
-    if (stoppedForBudget || usage.rawTokens > (splitBudget ?? budget) ||
-        (splitBudget !== undefined && usage.rawTokens - (usage.cachedInputTokens ?? 0) > budget))
+    if (!result && !recovered) return base;
+    const { usage, stoppedForBudget, stoppedForStepLimit } = result || {};
+    if (stoppedForBudget || usage && (usage.rawTokens > (splitBudget ?? budget) ||
+        (splitBudget !== undefined && usage.rawTokens - (usage.cachedInputTokens ?? 0) > budget)))
       throw new Error(`Turn ${label} exceeded its token budget.`);
     if (stoppedForStepLimit) {
       if (focused) return base;
@@ -116,14 +119,13 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
     if (fileScope && git(target, ["diff", "--cached", "--no-renames", "--name-only", "-z"]).split("\0")
       .some(file => file && !fileScope.paths.has(file))) throw new Error("File-scoped commit exceeds its allowlist.");
     if (!id && !git(target, ["diff", "--cached", "--name-only"])) return base;
-    git(target, ["commit", "--quiet", "-m", `tf4: ${label}`, ...(id ? ["-m", JSON.stringify({ id, usage })] : [])]);
+    git(target, ["commit", "--quiet", "-m", `tf4: ${label}`, ...(id ? ["-m", JSON.stringify(recovered ? { id, recoveredByTakeover: true } : { id, usage })] : [])]);
     return git(target, ["rev-parse", "HEAD"]);
   }
   const mavenCache = process.env.TF4_VERIFY_MAVEN_OFFLINE_CACHE;
   const cachedDependencies = mavenCache ? await mavenCacheCatalog(mavenCache) : "";
   const npmCache = process.env.TF4_VERIFY_NPM_OFFLINE_CACHE;
-  const cachedNpm = npmCache ? await npmCacheCatalog(npmCache) : "";
-  const npmInstructions = cachedNpm ?
+  const cachedNpm = npmCache ? await npmCacheCatalog(npmCache) : "", npmInstructions = cachedNpm ?
     "\n" + await legacyPromptFragment("legacy-npm-catalog", stage.assets) : "";
   async function dispatchPrompt(name: string, data: object = {}) {
     const rendered = await renderPromptV2(name, { ...data, cachedDependencies }, stage.assets);
@@ -167,7 +169,7 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
   const revisedPrompt = prompt + "\n\n" + await legacyPromptFragment("legacy-generation-batching-v2", stage.assets);
   const completedUnits = new Set<string>();
   const unitDeps = new Map(plan.units.map(unit => [unit.id, unit.dependsOn]));
-  const filesByUnit = new Map<string, Set<string>>();
+  const filesByUnit = new Map<string, Set<string>>(), throughCheckpoint = replay ? checkpointWave(replay) : 0;
   for (const [index, slice] of slices.entries()) {
     if (index + 1 === prior.firstUnstarted) for (const unit of coveredUnits) completedUnits.add(unit);
     const label = `enterprise-generate-${index + 1}`;
@@ -182,7 +184,8 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
         for (const api of entry.requiredApi) related.add(api.file);
       }
     }
-    const commit = await stage.run(`enterprise:generate:${index + 1}`, async () => {
+    const commit = index < throughCheckpoint ? await checkpointSlice(ledger, index + 1, slice.id) :
+      await takeoverStep(stage, runDir, `enterprise:generate:${index + 1}`, async recovered => {
       await revision?.provision();
       if (changedPaths(target).length) throw new Error("Cannot dispatch a slice onto a dirty candidate.");
       const input = path.join(runDir, "enterprise-context", slice.id);
@@ -201,11 +204,11 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
         await copyCitedLegacyFiles(path.join(runDir, "source"), path.join(input, "legacy"),
           new Set(slice.input.work.flatMap(packet => packet.context.map(citation => citation.path))));
         commit = await turn(label, (index + 1 >= firstUnstarted ? revisedPrompt : prompt) + revisionInstructions + npmInstructions,
-          "primary", input, slice.id, related);
+          "primary", input, slice.id, related, false, false, undefined, recovered);
       }
       const completed = readSliceCommit(target, commit);
       if (!completed || completed.id !== slice.id) throw new Error("Generated slice commit did not match the frozen plan.");
-      await writeJson(path.join(ledger, `${index + 1}.json`), { ...manifest[index], status: "generated", commit, usage: completed.usage });
+      await writeJson(path.join(ledger, `${index + 1}.json`), { ...manifest[index], status: "generated", commit, ...completed });
       return commit;
     });
     const produced = sliceCommitPaths(target, commit);
@@ -215,15 +218,16 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
       filesByUnit.set(packet.unit.id, files);
       if (packet.packet === packet.packets) completedUnits.add(packet.unit.id);
     }
-    const throughSlice = index + 1;
-    if (checkpoint && (throughSlice % waveSize === 0 || throughSlice === slices.length)) {
+    if (checkpoint && index >= throughCheckpoint && ((index + 1) % waveSize === 0 || index + 1 === slices.length)) {
+      const throughSlice = index + 1;
       let lastRound = loop.maxConvertIterations - 1;
       let extended = false;
       for (let round = 0; ; round++) {
-        const { failures, implicated, compilation, proofRepairs, retryWindow, extraPatches } = await stage.run(`enterprise:wave:${throughSlice}:verify:${round}`, async () => {
+        const verify = `enterprise:wave:${throughSlice}:verify:${round}`;
+        const { failures, implicated, compilation, proofRepairs, retryWindow, extraPatches } = await stage.run(verify, async () => {
           await revision?.provision();
           const candidateSha = git(target, ["rev-parse", "HEAD"]);
-          const frozenCandidate = await stage.retainCandidate?.(`wave-${throughSlice}-verify-${round}`, candidateSha);
+          const frozenCandidate = await retain(`wave-${throughSlice}-verify-${round}`, candidateSha);
           const receipt = path.join(ledger, "waves", `${throughSlice}-${round}.json`);
           const prior = round === lastRound ? await readFile(receipt, "utf8").then(JSON.parse, error => {
             if (error.code !== "ENOENT") throw error;
@@ -233,7 +237,7 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
           const extraPatches = verdict.failures.length && !retryWindow && !extended && round === lastRound && increasedAllowance && recordedPlan ?
             await remainingWavePatches(runDir, increasedAllowance, recordedPlan.projectedRawTokens - recordedPlan.spent) : 0;
           await writeJson(receipt, { throughSlice, round, candidateSha, ...verdict, retryWindow, extraPatches, frozenCandidate });
-          return { ...verdict, retryWindow, extraPatches };
+          return retainVerifiedTakeoverCheckpoint(runDir, verify, candidateSha, { ...verdict, retryWindow, extraPatches });
         });
         if (!failures.length) break;
         if (retryWindow) lastRound = round + loop.maxConvertIterations - 1;
@@ -241,12 +245,12 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
         if (round >= lastRound) throw new Error(`Wave through slice ${throughSlice} failed its build or static gates.`);
         const repairs: WaveProofRepair[] = !compilation?.length && proofRepairs?.length ? proofRepairs :
           [{ family: "", failures, implicated: implicated ?? [] }];
-        for (const repair of repairs) await stage.run(`enterprise:wave:${throughSlice}:patch:${round}${repair.family ? ":" + repair.family : ""}`, async () => {
+        for (const repair of repairs) await takeoverStep(stage, runDir, `enterprise:wave:${throughSlice}:patch:${round}${repair.family ? ":" + repair.family : ""}`, async recovered => {
           await revision?.provision();
           const label = `enterprise-wave-${throughSlice}-patch-${round}`;
           if (compilation?.length) return turn(label + "-compile-only",
             await legacyPromptFragment("legacy-compile-repair", stage.assets, JSON.stringify(compilation.map(row => row.message))),
-            "secondary", undefined, undefined, new Set(compilation.map(row => row.file)), "compile-only");
+            "secondary", undefined, undefined, new Set(compilation.map(row => row.file)), "compile-only", false, undefined, recovered);
           const input = await mkdtemp(path.join(runDir, `${label}-`));
           await mkdir(path.join(input, "contract"));
           await mkdir(path.join(input, "legacy"));
@@ -260,7 +264,7 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
           }, stage.assets);
           return turn(label + (writable ? "-file-scoped" : ""), patchPrompt + revisionInstructions + npmInstructions + (cachedDependencies && !writable ?
             "\n" + await legacyPromptFragment("legacy-maven-repair", stage.assets) : ""),
-          "secondary", input, undefined, new Set([...writable ?? [], ...repair.implicated]), true, !!repair.family, writable);
+          "secondary", input, undefined, new Set([...writable ?? [], ...repair.implicated]), true, !!repair.family, writable, recovered);
         });
       }
     }
@@ -270,14 +274,14 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
     const canMutate = review ? await review(round) : () => false;
     const verdict = await stage.run(`enterprise:verify:${round}`, async () => {
       await revision?.provision();
-      const frozenCandidate = stage.retainCandidate && await stage.retainCandidate(`verify-${round}`, git(target, ["rev-parse", "HEAD"]));
-      return { ...await gate(round, target, canMutate), ...(frozenCandidate && { frozenCandidate }) };
+      const head = git(target, ["rev-parse", "HEAD"]), frozenCandidate = await retain(`verify-${round}`, head);
+      return retainVerifiedTakeoverCheckpoint(runDir, `enterprise:verify:${round}`, head, { ...await gate(round, target, canMutate), ...(frozenCandidate && { frozenCandidate }) });
     });
     repeated = repeatedFailures(verdict.failures, repeated);
     const next = await iterationDecision({ iteration: round + 1, passed: !verdict.failures.length,
       maxIterations: loop.maxConvertIterations, repeatedRounds: repeated.rounds, stagnationWindow: loop.stagnationWindow ?? 0 });
     if (next !== "retry" || !verdict.patchable) return verdict;
-    await stage.run(`enterprise:patch:${round}`, async () => {
+    await takeoverStep(stage, runDir, `enterprise:patch:${round}`, async recovered => {
       await revision?.provision();
       const input = (revision || cachedNpm) && await mkdtemp(path.join(runDir, "enterprise-patch-context-"));
       if (input) {
@@ -288,7 +292,7 @@ export async function generateLegacyDraft(stage: DraftStage, agent: Agent, runDi
       }
       return turn(`enterprise-patch-${round}`, await dispatchPrompt("patch-from-parity-diff", {
         failures: JSON.stringify(verdict.failures), rules: JSON.stringify({ nfr: revision?.rules ?? rules, architecture }),
-      }) + revisionInstructions + npmInstructions, "secondary", input || undefined);
+      }) + revisionInstructions + npmInstructions, "secondary", input || undefined, undefined, undefined, false, false, undefined, recovered);
     });
   }
   throw new Error("No enterprise verification rounds configured.");

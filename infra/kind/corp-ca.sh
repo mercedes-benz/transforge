@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Implements corp ca.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 # Behind a TLS-inspecting proxy the kind node and Crossplane pods do not trust the proxy CA. Capture the
 # proxy's intermediate/root certificates (public CA material, not secrets) from a live handshake into infra/kind/ca/.

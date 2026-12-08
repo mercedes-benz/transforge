@@ -1,5 +1,5 @@
 # Provisions the verifier worker's RoleBinding in each new restricted verifier namespace.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy

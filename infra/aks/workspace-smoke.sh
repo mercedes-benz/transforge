@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies executable input and output transfer via the AKS AgentRun composition.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 set -euo pipefail
 IFS=$'\n\t'

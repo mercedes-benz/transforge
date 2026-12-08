@@ -1,5 +1,5 @@
 <!-- Documents the project. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # TransForge 4
 
@@ -87,14 +87,14 @@ See the [Code of Conduct](https://github.com/mercedes-benz/.github/blob/main/COD
 ## License
 
 TransForge 4 is licensed under the [Eclipse Public License 2.0](LICENSE).
-See [dependency notice review](docs/dependency-notices.md) for how to generate
-a report for the installed root npm dependencies.
+See [Third-party notices](THIRD-PARTY-NOTICES.md) for the installed root npm
+dependency notices.
 
 ## Provider Information
 
 Provider: Mercedes-Benz Research and Development India Private Limited.
 See the [provider imprint](https://www.mbrdi.co.in/#/contact-us) and
-[maintainer contact information](PROVIDER_INFORMATION.md#maintainer-contact).
+[maintainer contact information](MAINTAINERS.md).
 
 ## Notice
 

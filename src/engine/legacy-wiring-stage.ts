@@ -1,5 +1,5 @@
 // Implements legacy wiring stage.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";

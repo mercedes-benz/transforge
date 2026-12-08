@@ -1,10 +1,11 @@
 // Implements artifacts.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { fileCategories } from "../../modules/legacy-inventory/file-coverage.ts";
+import { takeoverBudgetEstimate } from "../agents/agent.ts";
 import { readGenerationBudget } from "../engine/generation-budget.ts";
 import { dispatchRevisionFile, dispatchRevisionSummary } from "../engine/legacy-dispatch-revision.ts";
 import { revisionReceipt, revisionSummary } from "../engine/legacy-slice-revision.ts";
@@ -55,7 +56,8 @@ const receipt = z.object({
 const task = z.object({ label: z.string(), budgets: z.object({ perTurnRawTokens: z.number(), perTurnUncachedTokens: z.number().optional() }) });
 const agent = z.object({ metadata: z.object({ name: z.string() }), status: z.object({ phase: z.string().optional() }).optional() });
 const outcome = z.object({ status: z.string() });
-const budgetReceipt = z.object({ stoppedForBudget: z.boolean(), runTotalRawTokens: z.number().nonnegative().optional() });
+const budgetReceipt = z.object({ stoppedForBudget: z.boolean(), runTotalRawTokens: z.number().nonnegative().optional(),
+  takeoverEstimate: takeoverBudgetEstimate.optional() });
 const decoder = z.object({ passed: z.boolean(), mismatch: z.number(), maxExactMismatch: z.number() });
 const browser = z.object({ passed: z.boolean(), results: z.record(z.string(), z.array(z.object({ id: z.string(), passed: z.boolean() }))) });
 const compiler = z.array(z.object({ id: z.string(), tool: z.string(), passed: z.boolean(),
@@ -132,7 +134,7 @@ export async function artifacts(root: string, detail = true) {
   ]);
   const common = { status: recordedStatus, coverage: links?.coverage, parity, authorization: roles, colour, browser: browserChecks, builds, generationBudget,
     generationPlanRevision, dispatchRevision };
-  if (!detail) return { ...common, turns: [], docs: [] as string[], images: [] as string[], checks: [], twins: [], budgetStopped: false, rawTokens: 0 };
+  if (!detail) return { ...common, turns: [], docs: [] as string[], images: [] as string[], checks: [], twins: [], budgetStopped: false, rawTokens: 0, estimatedTakeoverTokens: 0 };
   const progress = readRunProgress(root, containedFile);
   const turns = (await Promise.all((await names(root, "agent", true)).map(async id => {
     const dir = `agent/${id}`;
@@ -155,6 +157,7 @@ export async function artifacts(root: string, detail = true) {
   const budgets = await Promise.all(receipts.filter(file => file.endsWith(".json")).map(file => json(root, `receipts/${file}`, budgetReceipt)));
   const budgetStopped = budgets.some(item => item?.stoppedForBudget) || turns.some(turn => turn.phase === "budget-exceeded");
   const rawTokens = budgets.reduce((max, item) => Math.max(max, item?.runTotalRawTokens ?? 0), 0);
+  const estimatedTakeoverTokens = budgets.reduce((sum, item) => sum + (item?.takeoverEstimate?.rawTokens ?? 0), 0);
   const docs = docNames.filter(file => file.endsWith(".md")).map(file => `docs/${file}`);
   const legacy = turns.filter(turn => turn.label === "legacy").flatMap(turn => turn.images);
   const target = turns.filter(turn => turn.label === "target").flatMap(turn => turn.images);
@@ -164,6 +167,6 @@ export async function artifacts(root: string, detail = true) {
     return match ? [{ name: path.basename(name, ".png"), reference, target: match }] : [];
   });
   return { ...common, progress: await progress, docs, contract: contractGate, promotion: promoted, inventory, turns: turns.map(({ images: _images, result: _result, ...turn }) => turn),
-    images: [...(contactSheet ? ["contact-sheet.png"] : []), ...turns.flatMap(turn => turn.images)], twins, budgetStopped, rawTokens,
+    images: [...(contactSheet ? ["contact-sheet.png"] : []), ...turns.flatMap(turn => turn.images)], twins, budgetStopped, rawTokens, estimatedTakeoverTokens,
     checks: turns.flatMap(turn => turn.result ? [{ label: turn.label, ...turn.result }] : []) };
 }

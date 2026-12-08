@@ -1,5 +1,5 @@
 -- Grants application access without ownership or DDL to the runtime login.
--- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 -- SPDX-License-Identifier: EPL-2.0
 BEGIN;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

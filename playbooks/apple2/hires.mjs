@@ -1,5 +1,5 @@
 // Implements hires.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const palette = [[0, 0, 0], [255, 255, 255], [255, 68, 253], [20, 245, 60], [20, 207, 253], [255, 106, 60]];
 

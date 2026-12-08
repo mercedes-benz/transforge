@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Implements build.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 # Builds the agent runtime images and loads them into the kind cluster.
 set -euo pipefail

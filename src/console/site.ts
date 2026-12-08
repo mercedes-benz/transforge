@@ -1,5 +1,5 @@
 // Declares the Console's static asset allowlist.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 export const site: ReadonlyMap<string, readonly [filename: string, contentType: string]> = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],

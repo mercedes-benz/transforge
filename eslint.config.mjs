@@ -1,5 +1,5 @@
 // Implements eslint config.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";

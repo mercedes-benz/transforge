@@ -1,5 +1,5 @@
 # Describes AKS with managed networking and independently sized system, user and agent pools.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 terraform {
   required_providers {

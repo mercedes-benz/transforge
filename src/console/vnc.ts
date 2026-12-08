@@ -1,5 +1,5 @@
 // Implements vnc.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -72,9 +72,11 @@ type UpgradeLog = { method: string | null; path: string | null; originHost: stri
 export function vncUpgrade(server: Server, authenticate: ReturnType<typeof consoleAuth>["authenticate"],
   allowedOrigin: (origin: string) => boolean, lookup = vncPod, forward = portForward,
   logClose = (code: number) => console.info("VNC WebSocket close code:", code),
-  logUpgrade = (entry: UpgradeLog) => console.info("VNC WebSocket upgrade:", JSON.stringify(entry))) {
+  logUpgrade = (entry: UpgradeLog) => console.info("VNC WebSocket upgrade:", JSON.stringify(entry)),
+  otherUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean) {
   const active = new Set<Duplex>();
   server.on("upgrade", (req, socket, head) => {
+    if (otherUpgrade?.(req, socket, head)) return;
     const id = routes.exec(req.url ?? "")?.[1];
     const origin = req.headers.origin;
     const url = origin && URL.parse(origin);
@@ -134,7 +136,7 @@ function proxyUpgrade(req: IncomingMessage, socket: Duplex, peer: Duplex, head: 
   peer.once("close", terminate);
   peer.on("error", terminate);
   let response: Buffer = Buffer.alloc(0);
-  const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  const accept = websocketAccept(key);
   const upgraded = (chunk: Buffer) => {
     response = Buffer.concat([response, chunk]);
     const split = response.indexOf("\r\n\r\n");
@@ -161,6 +163,9 @@ function proxyUpgrade(req: IncomingMessage, socket: Duplex, peer: Duplex, head: 
   peer.write(`GET /websockify HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n${
     req.headers["sec-websocket-protocol"] ? "Sec-WebSocket-Protocol: binary\r\n" : ""}\r\n`);
 }
+
+export const websocketAccept = (key: string) =>
+  createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
 
 function portForward(pod: string, client: Duplex): Promise<Duplex> {
   return new Promise((resolve, reject) => {

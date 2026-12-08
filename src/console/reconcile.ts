@@ -1,8 +1,8 @@
 // Implements reconcile.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
-import { agentRunApi, kubectl } from "../agents/crossplane.ts";
+import { agentRunApi, kubectl, managedTakeoverAnnotation } from "../agents/crossplane.ts";
 import { withClient } from "../esb/dbos.ts";
 
 const resource = "agentruns.tf4.transforge.io";
@@ -16,7 +16,7 @@ const claimList = z.object({ items: z.array(z.object({
     deletionTimestamp: z.string().optional(),
     annotations: z.record(z.string(), z.string()).optional(),
   }),
-  spec: z.object({ runDir: z.string() }),
+  spec: z.object({ runDir: z.string(), quiesceRequest: z.string().optional() }),
 })) });
 const readWorkflows = (ids: string[]) => withClient(client => client.listWorkflows({
   workflowIDs: ids, loadInput: false, loadOutput: false,
@@ -28,7 +28,9 @@ export async function reconcileStaleAgentRuns(control = kubectl,
   const claims = claimList.parse(JSON.parse(await control([timeout, "get", resource, "-n", namespace, "-o", "json"])));
   const candidates = claims.items.flatMap(({ metadata, spec }) => {
     const id = /^([A-Za-z0-9][A-Za-z0-9_-]*)\/agent\/\d+-[^/]+$/.exec(spec.runDir)?.[1];
-    return id && !metadata.deletionTimestamp && metadata.annotations?.["crossplane.io/paused"] !== "true" ? [{ id, metadata }] : [];
+    return id && !metadata.deletionTimestamp && !spec.quiesceRequest &&
+      metadata.annotations?.["crossplane.io/paused"] !== "true" && metadata.annotations?.[managedTakeoverAnnotation] !== "true" ?
+      [{ id, metadata }] : [];
   });
   const ids = [...new Set(candidates.map(claim => claim.id))];
   const statuses = new Map<string, string>();

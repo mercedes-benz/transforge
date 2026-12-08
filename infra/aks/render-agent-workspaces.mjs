@@ -1,15 +1,16 @@
 // Derives the AKS POSIX-workspace composition from the standard AgentRun Job.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import YAML from "yaml";
 
-const [stageImage, compositionName = "agentrun-aks-workspace", runsClaim = "runs"] = process.argv.slice(2);
+const [stageImage, compositionName = "agentrun-aks-workspace", runsClaim = "runs", namespace = "transforge4"] = process.argv.slice(2);
 if (!/^[a-z0-9]{5,50}\.azurecr\.io\/transforge4\/runtime@sha256:[0-9a-f]{64}$/.test(stageImage ?? ""))
   throw new Error("Expected the pinned TF4 workspace staging image.");
 const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-if (!label.test(compositionName) || !label.test(runsClaim) ||
+if (!label.test(compositionName) || !label.test(runsClaim) || !label.test(namespace) ||
+    (namespace !== "transforge4" && compositionName === "agentrun-aks-workspace") ||
     (compositionName === "agentrun-aks-workspace") !== (runsClaim === "runs"))
   throw new Error("Expected a separate composition and runs claim for an isolated runtime.");
 const isolated = runsClaim !== "runs";
@@ -17,8 +18,9 @@ const composition = YAML.parse(readFileSync("infra/crossplane/composition.yaml",
 composition.metadata.name = compositionName;
 const resource = composition.spec.pipeline[0].input.resources[0];
 const job = resource.base.spec.forProvider.manifest;
-job.metadata.namespace = "transforge4";
+job.metadata.namespace = namespace;
 const pod = job.spec.template.spec;
+pod.terminationGracePeriodSeconds = 60;
 const pool = process.env.TF4_AKS_AGENT_POOL ?? "agents";
 const workload = process.env.TF4_AKS_AGENT_TAINT_VALUE ?? "tf4-agents";
 if (!/^[a-z][a-z0-9]{0,11}$/.test(pool) || !/^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$/.test(workload))

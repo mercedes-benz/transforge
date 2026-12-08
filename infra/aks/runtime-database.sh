@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Provisions a restricted login for the restored TF4 databases.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 
 runtime_psql() {

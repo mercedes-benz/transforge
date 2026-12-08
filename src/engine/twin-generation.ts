@@ -1,5 +1,5 @@
 // Implements twin generation.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { cp, lstat, mkdir, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -17,9 +17,10 @@ import type { Esb } from "../esb/index.ts";
 import { defaultDatabaseUrl } from "../esb/dbos.ts";
 import { devLocalReceipt } from "./dev-local-receipt.ts";
 import { git, writeJson } from "./fsutil.ts";
-import type { NewRunOptions } from "./run-options.ts";
+import { models, type NewRunOptions } from "./run-options.ts";
 import { checkTwinContract, twinRelativePath as relative, twinRuntimeContract } from "./twin-contract.ts";
 import type { TwinRuntimeContract } from "./twin-contract.ts";
+import { documentTwin, readTwinGeneration, recordTwinGeneration } from "./twin-evidence.ts";
 
 /** Defines twin Project Schema. */
 export const twinProjectSchema = z.strictObject({
@@ -92,6 +93,8 @@ export function registerTwinGeneration(esb: Esb, deps: {
 }) {
   return esb.register(twinGenerationWorkflowName, async (input: Args) => {
     const args = { ...input, runId: esb.workflowId?.() ?? input.runId };
+    if (args.options && (args.options.primary !== models.primary || args.options.secondary !== models.secondary))
+      throw new Error("Twin generation and validation require the configured primary and secondary models.");
     const assets = args.agentId ? await esb.step("assets:snapshot", async () =>
       recordRunAssets(args.runId, await readRunAssets(deps.repo, args.playbookFile, args.agentId!))) : undefined;
     const project = await loadTwinProject(args.projectFile);
@@ -130,15 +133,14 @@ export function registerTwinGeneration(esb: Esb, deps: {
         return { tables: graph.nodes.length, relations: graph.links.length };
       });
       const slices = config.slices;
-      const modelOverrides = args.options ? { primary: args.options.primary, secondary: args.options.secondary } : undefined;
-      const agent = deps.agentFor(config, runDir, assets, modelOverrides);
+      const agent = deps.agentFor(config, runDir, assets, models);
       for (const output of slices ? config.outputs : [undefined]) {
         const label = output ? `generate-${output}` : "generate";
         await esb.step(`twin:${label}`, async () => {
           const workspace = output ? path.join(runDir, label) : targetRoot;
           if (output) await mkdir(workspace, { recursive: true });
           const prompt = await twinPrompt(playbook.title, config, project, output, assets);
-          await agent.run({ label, cwd: workspace, prompt, inputs: { source: evidence, ...(output ? { prior: targetRoot } : {}) } },
+          await agent.run({ label, modelSlot: "primary", cwd: workspace, prompt, inputs: { source: evidence, ...(output ? { prior: targetRoot } : {}) } },
             { perTurnRawTokens: config.rawTokenBudget });
           if (output) {
             const entries = await readdir(workspace, { withFileTypes: true });
@@ -157,7 +159,9 @@ export function registerTwinGeneration(esb: Esb, deps: {
         git(targetRoot, ["init", "--initial-branch=candidate"]);
         git(targetRoot, ["add", "--", ...config.outputs]);
         git(targetRoot, ["commit", "-m", "tf4: generated candidate"]);
-        return git(targetRoot, ["rev-parse", "HEAD"]);
+        const commit = git(targetRoot, ["rev-parse", "HEAD"]);
+        await recordTwinGeneration(runDir, args.runId, commit, args.options?.modes.salvageAndDomainGraph === true);
+        return commit;
       });
     };
     const previous = args.candidateRun;
@@ -168,6 +172,7 @@ export function registerTwinGeneration(esb: Esb, deps: {
       const recorded = candidateReceipt.parse(JSON.parse(await readFile(path.join(old, "status.json"), "utf8")));
       if (recorded.runId !== previous || git(path.join(old, "source"), ["rev-parse", "HEAD"]) !== project.source.commit)
         throw new Error("The previous run does not match this project's pinned source.");
+      await readTwinGeneration(old, previous, recorded.commit);
       await mkdir(runDir);
       git(runDir, ["clone", "--no-local", "--no-checkout", "--", path.join(old, "target"), targetRoot]);
       git(targetRoot, ["checkout", "--detach", recorded.commit]);
@@ -213,6 +218,9 @@ export function registerTwinGeneration(esb: Esb, deps: {
       const visualPassed = !args.options?.modes.sameLookAndFeel || verdict.lookAndFeel === true;
       return { ...verdict, allowPromotion: visualPassed && await twinPromotionDecision(verdict) };
     });
+    if (playbook.documentation) await esb.step("twin:documentation", () => documentTwin({
+      config: playbook.documentation!, runDir, runId: args.runId, title: playbook.title, commit, candidateRun: previous,
+    }));
     const visualPassed = !args.options?.modes.sameLookAndFeel || parity.lookAndFeel === true;
     if (!visualPassed || !(parity.allowPromotion ?? await twinPromotionDecision(parity))) {
       const state = visualPassed && args.options?.modes.strictTwinParity === false ? "candidate-only" : "parity-failed";

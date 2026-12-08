@@ -5,7 +5,7 @@ trigger: Use before reporting completion or interpreting a verifier failure.
 ---
 
 <!--
-SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 SPDX-License-Identifier: EPL-2.0
 -->
 

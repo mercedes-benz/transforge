@@ -1,5 +1,5 @@
 // Prepares run repositories and validates conversion mode prerequisites.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";

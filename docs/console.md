@@ -1,5 +1,5 @@
 <!-- Documents console. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # TransForge Console
 
@@ -185,12 +185,11 @@ require a staged source checkout. New conversion targets are created under
 Visual parity compares an independently rendered page from each side and
 requires screenshot SSIM, matching visible DOM structure, and matching
 computed CSS and geometry. Twin playbooks can declare `visualParity` with
-required authenticated workflow checkpoints and minimum scores. OpenMRS
-captures home, registration, search, and vitals; a missing checkpoint or a
-score below a declared minimum blocks promotion. An unavailable baseline
-fails this gate. Turning
-off strict twin parity permits retaining a candidate with failing functional
-checks; it never bypasses promotion checks to deploy that candidate.
+required authenticated workflow checkpoints and minimum scores. A missing
+checkpoint or a score below a declared minimum blocks promotion. An unavailable
+baseline fails this gate. Turning off strict twin parity permits retaining a
+candidate with failing functional checks; it never bypasses promotion checks
+to deploy that candidate.
 
 ## Configured project profiles
 

@@ -1,5 +1,5 @@
 <!-- Documents run deploy cutover. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Apple II 6502 assembly game to HTML5 canvas — run deploy cutover
 

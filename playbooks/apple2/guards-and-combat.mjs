@@ -1,5 +1,5 @@
 // Implements guards and combat.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const baseStrength = [4, 3, 3, 3, 3, 4, 5, 4, 4, 5, 5, 5, 4, 6];
 const extraStrength = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];

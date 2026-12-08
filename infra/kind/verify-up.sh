@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Implements verify up.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 set -euo pipefail
 IFS=$'\n\t'
@@ -10,12 +10,20 @@ kind_bin="${TF4_VERIFY_KIND_BIN:-kind}"
 config="${TF4_VERIFY_KUBECONFIG:-$HOME/.kube/tf4-verify}"
 umask 077
 mkdir -p "$(dirname "$config")"
+mkdir -p infra/kind/verify-state/runs
+# The fake agent must be able to traverse the host-mounted directory.
+chmod 0755 infra/kind/verify-state/runs
 network=tf4-verify
 docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
 export KIND_EXPERIMENTAL_DOCKER_NETWORK="$network"
 if ! "$kind_bin" get clusters | rg -qx tf4-verify; then
   "$kind_bin" create cluster --name tf4-verify --config infra/kind/verify.yaml --kubeconfig "$config"
 else
+  if ! docker inspect tf4-verify-control-plane --format '{{range .Mounts}}{{if eq .Destination "/tf4-runs"}}{{.Source}}{{end}}{{end}}' |
+    rg -Fxq "$(pwd -P)/infra/kind/verify-state/runs"; then
+    printf '%s\n' 'The tf4-verify cluster lacks the dedicated runs mount. Recreate only tf4-verify.' >&2
+    exit 1
+  fi
   "$kind_bin" export kubeconfig --name tf4-verify --kubeconfig "$config"
 fi
 k() { kubectl --kubeconfig "$config" --context kind-tf4-verify "$@"; }
@@ -40,3 +48,8 @@ printf '%s  %s\n' 629e0a22e41e94a2c117a1ca68ff75afbc3b2b5be64aae850fac35647f8e6b
   --namespace crossplane-system --create-namespace --wait --timeout 180s
 k apply -f infra/crossplane/verify-provider.yaml
 k wait provider.pkg.crossplane.io/tf4-verifier-kubernetes --for=condition=Healthy --timeout=180s
+k apply -f infra/kind/verify-agent.yaml
+k wait function.pkg.crossplane.io/function-patch-and-transform --for=condition=Healthy --timeout=180s
+k apply -f infra/crossplane/provider-config.yaml -f infra/crossplane/xrd.yaml
+k wait xrd/agentruns.tf4.transforge.io --for=condition=Established --timeout=120s
+k apply -f infra/crossplane/composition.yaml

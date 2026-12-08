@@ -1,5 +1,5 @@
 // Implements run.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -11,6 +11,7 @@ import { selectLiveNfrPlan } from "../checks/live-nfr-plan.ts";
 import { verifyRuntimeParity } from "../checks/signed-runtime-evidence.ts";
 import { verifyLegacyTraceability } from "../checks/legacy-traceability-gate.ts";
 import type { Esb } from "../esb/index.ts";
+import { configuredWriterAdmission } from "../esb/takeover-fence.ts";
 import { loadPlaybook } from "../playbook/schema.ts";
 import { loadProject } from "../project/schema.ts";
 import { resolveProject } from "../project/resolve.ts";
@@ -41,7 +42,6 @@ import { salvageStage } from "./salvage-stage.ts";
 import { recordSourceOnly, sourceOnlyEvidence, sourceOnlyTopic, sourceOnlyWaiting } from "./source-only.ts";
 import { recordFixtureTables } from "./source-only-fixture-tables.ts";
 import type { RunArgs, RunDeps, SalvageSummary, Stage } from "./types.ts";
-
 /** Run Workflow Name. */
 export const runWorkflowName = "tf4.run";
 const approvalWaitSeconds = 3600;
@@ -50,15 +50,15 @@ let activeDeps: RunDeps | undefined;
 /** Registers the durable prepare, salvage, approval and conversion workflow. */
 export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
   activeDeps = newDeps;
-  const legacyUnit = registerLegacyUnitWorkflow(esb, () => activeDeps!.runsDir);
+  const { withWriter: admit, withDispatch } = configuredWriterAdmission(), legacyUnit = registerLegacyUnitWorkflow(esb, () => activeDeps!.runsDir, admit);
   return esb.register(runWorkflowName, async (input: RunArgs) => {
     const args = { ...input, runId: esb.workflowId?.() ?? input.runId };
     const deps = activeDeps!;
     const repo = deps.repo ?? process.cwd();
-    const assets = args.agentId ? await esb.step("assets:snapshot", async () =>
-      recordRunAssets(args.runId, await readRunAssets(repo, args.playbookFile, args.agentId!))) : undefined;
+    const assets = args.agentId ? await esb.step("assets:snapshot", () => admit(args.runId, "assets:snapshot", async () =>
+      recordRunAssets(args.runId, await readRunAssets(repo, args.playbookFile, args.agentId!)))) : undefined;
     const stage: Stage = { esb, deps, assets, options: args.options,
-      run: (name, fn) => esb.step(name, async () => { deps.onStep?.(name); return fn(); }) };
+      run: (name, fn) => esb.step(name, () => admit(args.runId, name, async () => { deps.onStep?.(name); return fn(); })) };
     const resolved = resolveProject(await loadProject(args.projectFile), await loadPlaybook(args.playbookFile, recordedPlaybook(repo, args.playbookFile, assets)));
     const runDir = path.join(deps.runsDir, args.runId);
     const adaptiveBudget = args.options?.modes.sourceOnly ? resolved.project.sourceOnly?.generationBudget : undefined;
@@ -137,7 +137,7 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
       const database = plan.decisions.database;
       const planned = plan.units.length;
       const contextReady = await dispatchLegacyUnits(esb, legacyUnit, args.runId, runDir, plan.units, plan.nodes,
-        Math.min(16_000, budgets.perTurnRawTokens, budgets.perRunRawTokens));
+        Math.min(16_000, budgets.perTurnRawTokens, budgets.perRunRawTokens), admit, withDispatch);
       if (planned && replayReady && contextReady === planned && Object.values(plan.gates).every(gate => gate === "passed") &&
           !plan.missingInputs.length && deps.buildCandidateImage && config.runtime === "codex" &&
           options?.primary === models.primary && options.secondary === models.secondary) {

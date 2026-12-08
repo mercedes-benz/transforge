@@ -1,5 +1,5 @@
 // Implements legacy write sites.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { execFile } from "node:child_process";
 import { mkdtemp, realpath, readFile, rm, stat, writeFile } from "node:fs/promises";

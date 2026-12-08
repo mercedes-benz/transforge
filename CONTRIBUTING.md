@@ -1,5 +1,5 @@
 <!-- Explains contribution, testing, and review requirements. -->
-<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Contributing
 
@@ -24,9 +24,34 @@ related issue. Use the pull request for review and follow-up.
 
 ## Developer Certificate of Origin
 
-By signing off your commits you certify the
-[Developer Certificate of Origin 1.1](https://developercertificate.org/).
-Use `git commit --signoff` with your name and email.
+Contributors must agree to the "Developer Certificate of Origin Version 1.1" (DCO) and comply with the sign-off procedure for contributing to `TransForge`.
+All contributions submitted to the `TransForge` repository have to carry a signed-off-by statement in the commit message using the following format:
+
+    Signed-off-by: Firstname Lastname <email.address>
+
+where the specified email address must be associated with your [GitHub account](https://docs.github.com/en/account-and-profile/concepts/email-addresses). You can do this automatically with `git commit -s`.
+
+If a commit does not carry such a signed-off-by statement, the pull request cannot be merged into the official `TransForge` repository because by adding signed-off-by statements to the commit messages, you convey that you have the necessary rights to contribute the respective changes.
+
+We will accept pull requests without a signing comment, but you must still include the signed-off-by line in your commit messages.
+
+### Developer Certificate of Origin (Text)
+
+```text
+Developer's Certificate of Origin 1.1
+
+By making a contribution to this project, I certify that:
+
+(a) The contribution was created in whole or in part by me and I have the right to submit it under the open source license indicated in the file; or
+
+(b) The contribution is based upon previous work that, to the best of my knowledge, is covered under an appropriate open source license and I have the right under that license to submit that work with modifications, whether created in whole or in part by me, under the same open source license (unless I am permitted to submit under a different license), as indicated in the file; or
+
+(c) The contribution was provided directly to me by some other person who certified (a), (b) or (c) and I have not modified it.
+
+(d) I understand and agree that this project and the contribution are public and that a record of the contribution (including all personal information I submit with it, including my sign-off) is maintained indefinitely and may be redistributed consistent with this project or the open source license(s) involved.
+```
+
+The text of the DCO is also available at <https://developercertificate.org>.
 
 ## Build and quality
 
@@ -38,3 +63,14 @@ Keep changes focused, document behavior and configuration changes, and run
 `npm run typecheck`, `npm run lint`, and `npm test` before submitting.
 Include a regression test for behavior changes. Keep private configuration,
 run artifacts, and project-specific data out of the repository.
+
+### License metadata
+
+Use the existing SPDX header for new first-party files that support comments.
+Keep upstream copyright notices intact. When updating root npm dependencies,
+regenerate the [third-party notices](THIRD-PARTY-NOTICES.md) on Linux x64:
+
+```sh
+npm ci --ignore-scripts
+npm run --silent notices:npm -- --markdown > THIRD-PARTY-NOTICES.md
+```

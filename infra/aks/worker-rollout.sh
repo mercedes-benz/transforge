@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stages the dedicated AKS worker and runs a credential-free DBOS queue check.
-# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 set -euo pipefail
 IFS=$'\n\t'

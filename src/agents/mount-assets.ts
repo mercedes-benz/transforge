@@ -1,5 +1,5 @@
 // Implements mount assets.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -11,8 +11,8 @@ export const assetsApi = "tf4.transforge.io/v1alpha1";
 export type AssetProjection = { name: string; items: { key: string; path: string }[] };
 
 /** Returns projected Assets. */
-export function projectedAssets(runId: string, turnName: string, assets: ReceiptAsset[], prompt: string) {
-  const name = `tf4-assets-${createHash("sha256").update(runId).digest("hex").slice(0, 24)}`;
+export function projectedAssets(runId: string, turnName: string, assets: ReceiptAsset[], prompt: string, isolated = false) {
+  const name = `tf4-${isolated ? "twin-" : ""}assets-${createHash("sha256").update(runId).digest("hex").slice(0, 24)}`;
   const promptKey = `prompt-${turnName}`;
   const files = assets.filter(item => /^(?:agents\/[^/]+\.yaml|skills\/[^/]+\.md)$/.test(item.path))
     .map(item => ({ key: item.path.replace("/", "-"), path: item.path.replace(/^agents\//, "agent/"), data: item.contents }));
@@ -24,8 +24,8 @@ export function projectedAssets(runId: string, turnName: string, assets: Receipt
 
 /** Publish Assets. */
 export async function publishAssets(control: (args: string[], input?: string) => Promise<string>,
-  runDir: string, turnName: string, namespace: string, assets: ReceiptAsset[], prompt: string): Promise<AssetProjection> {
-  const { name, items, data } = projectedAssets(path.basename(runDir), turnName, assets, prompt);
+  runDir: string, turnName: string, namespace: string, assets: ReceiptAsset[], prompt: string, isolated = false): Promise<AssetProjection> {
+  const { name, items, data } = projectedAssets(path.basename(runDir), turnName, assets, prompt, isolated);
   const address = ["agentassets.tf4.transforge.io", name, "-n", namespace];
   if (!(await control(["get", ...address, "-o", "name", "--ignore-not-found"])).trim())
     await control(["create", "-f", "-"], JSON.stringify({

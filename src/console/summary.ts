@@ -1,5 +1,5 @@
 // Implements summary.
-// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Group AG
+// SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import { devLocalReceipt } from "../engine/dev-local-receipt.ts";
@@ -131,7 +131,8 @@ export async function runSummary({ id, workflow, data, metadata, counts, sample,
     const model = turn.model === models.primary || turn.model === models.secondary ? turn.model : "other / unspecified";
     tokenCounts.set(model, (tokenCounts.get(model) ?? 0) + turn.usage.input + turn.usage.output);
   }
-  const used = Math.max(data.rawTokens, [...tokenCounts.values()].reduce((sum, count) => sum + count, 0));
+  const estimatedTakeoverTokens = data.estimatedTakeoverTokens;
+  const used = Math.max(data.rawTokens, estimatedTakeoverTokens + [...tokenCounts.values()].reduce((sum, count) => sum + count, 0));
   const kindLocal = data.status?.cluster === devLocalReceipt.cluster ||
     workflow?.workflowName === "tf4.run" || workflow?.workflowName === "tf4.twin-generate";
   return {
@@ -146,7 +147,7 @@ export async function runSummary({ id, workflow, data, metadata, counts, sample,
     progress: { ...("progress" in data ? data.progress : undefined), started: workflow?.started, finished: workflow?.finished,
       updated: data.status?.at, stopped: workflow?.state === "SUSPENDED" || workflow?.state === "CANCELLED" || data.budgetStopped,
       failed: failureState(workflow?.state) || failureState(data.status?.state), parity: data.parity ? successCount(checks(data)) : undefined },
-    telemetry: { ...counts, sample, queueDepth, tokens: { used,
+    telemetry: { ...counts, sample, queueDepth, tokens: { used, ...(estimatedTakeoverTokens && { estimatedTakeoverTokens }),
       candidateRun: workflow?.candidateRun,
       budget: data.generationBudget?.perRunRawTokens ?? workflow?.budget ?? metadata?.archivedRuns.find(run => run.id === id)?.budget ?? null,
       models, byModel: Object.fromEntries(tokenCounts) } },
@@ -157,6 +158,10 @@ export async function runSummary({ id, workflow, data, metadata, counts, sample,
 export function serializeSummary(summary: Awaited<ReturnType<typeof runSummary>> & {
   playbookId?: string; availableActions?: readonly string[]; vncAvailable?: boolean; vncRecovering?: boolean;
   legacySignIn?: LegacySignInEvidence;
+  workspaceTakeoverAvailable?: boolean;
+  workspaceTakeoverWarning?: { warning: string; reason?: string; approvalRequestId?: string };
+  workspaceTakeoverDenial?: string;
+  workspaceEditor?: { requestId: string; state: string };
 }) {
   const payload = JSON.stringify(summary);
   if (Buffer.byteLength(payload) <= limit) return payload;
