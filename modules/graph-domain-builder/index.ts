@@ -42,7 +42,7 @@ export class PostgresGraph {
     try { return await run(db); } finally { await db.end(); }
   }
 
-  async save(runId: string, graph: DomainGraph) {
+  private async writeSnapshot(runId: string, graph: DomainGraph, finish: "COMMIT" | "ROLLBACK") {
     const snapshot = graphSchema.parse(graph);
     await this.query(async db => {
       await db.query("BEGIN");
@@ -53,12 +53,20 @@ export class PostgresGraph {
           embedding_model = CASE WHEN tf4_domain_graphs.snapshot = EXCLUDED.snapshot THEN tf4_domain_graphs.embedding_model END`,
         [runId, JSON.stringify(snapshot)]);
         await mirrorGraph(db, runId, snapshot);
-        await db.query("COMMIT");
+        await db.query(finish);
       } catch (error) {
         await db.query("ROLLBACK");
         throw error;
       }
     });
+  }
+
+  save(runId: string, graph: DomainGraph) {
+    return this.writeSnapshot(runId, graph, "COMMIT");
+  }
+
+  verifyWrite(runId: string, graph: DomainGraph) {
+    return this.writeSnapshot(runId, graph, "ROLLBACK");
   }
 
   load(runId: string): Promise<DomainGraph> {

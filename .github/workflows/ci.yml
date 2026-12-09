@@ -60,6 +60,9 @@ jobs:
         run: |
           docker build -f infra/aks/runtime.Dockerfile -t tf4-runtime:ci .
           docker save -o "$RUNNER_TEMP/tf4-runtime.tar" tf4-runtime:ci
+          docker image rm tf4-runtime:ci
+          docker builder prune --all --force
+          df -h "$RUNNER_TEMP"
       - name: Trivy runtime scan
         run: |
           scanner=(docker run --rm -v "$RUNNER_TEMP/tf4-runtime.tar:/image.tar:ro"

@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { Project } from "../project/schema.ts";
 import { gitAsync } from "./fsutil.ts";
 
@@ -20,7 +21,8 @@ export async function cloneSource(runDir: string, { repo, commit, bundleSha256 }
   const staging = await mkdtemp(path.join(runDir, ".source-"));
   try {
     const bundle = path.join(staging, "source.bundle");
-    await copyFile(path.join(sources, bundleSha256 + ".bundle"), bundle);
+    await pipeline(createReadStream(path.join(sources, bundleSha256 + ".bundle")),
+      createWriteStream(bundle, { flags: "wx", mode: 0o600 }));
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(bundle)) hash.update(chunk);
     if (hash.digest("hex") !== bundleSha256) throw new Error("Source bundle SHA-256 does not match.");

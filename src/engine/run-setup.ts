@@ -3,12 +3,21 @@
 // SPDX-License-Identifier: EPL-2.0
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { preflightCrossplane } from "../agents/crossplane.ts";
+import type { Esb } from "../esb/index.ts";
 import type { resolveProject } from "../project/resolve.ts";
 import type { Project } from "../project/schema.ts";
 import { gitAsync, removeTree } from "./fsutil.ts";
 import { remoteTarget } from "./publish-target.ts";
 import { cloneSource } from "./source-bundle.ts";
 import type { RunArgs } from "./types.ts";
+
+export const workerPreflightStep = "worker:crossplane-preflight";
+
+/** Keeps worker preflight in the durable timeline of newly queued runs. */
+export function runWorkerPreflight(esb: Esb, preflight = preflightCrossplane) {
+  return esb.step(workerPreflightStep, preflight);
+}
 
 /** Prepares the frozen source and target checkout. */
 export async function prepare(runDir: string, source: Project["source"], targetRepo: string, branch: string, preserveSession: boolean) {
@@ -37,6 +46,9 @@ export async function prepare(runDir: string, source: Project["source"], targetR
 
 /** Validates enterprise and local conversion prerequisites. */
 export function runMode(resolved: ReturnType<typeof resolveProject>, options: RunArgs["options"]) {
+  if (resolved.project.legacyAuth && (options?.operator?.authMode !== "interactive-novnc" ||
+    options.oldApplicationUrl !== resolved.project.oldApplicationUrl))
+    throw new Error("The legacy SSO profile requires interactive noVNC at the configured URL.");
   const interactive = resolved.playbook.interactiveParity;
   const remote = remoteTarget(resolved.project.target.repo);
   const nfr = resolved.playbook.spec?.nfrSchema;

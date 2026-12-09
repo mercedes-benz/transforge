@@ -15,8 +15,8 @@ export function tableCoverage(target: string, packet: Packet, prior: Packet, com
     obligations.some(row => row.kind !== "table" || !prior.evidence?.obligations?.some(item => item.id === row.id)) ||
     tables?.length !== 1 ||
     JSON.stringify(tables) !== JSON.stringify(prior.evidence?.tables)) return;
-  const { name, columns } = tables[0]!;
-  if (!/^\w+$/.test(name) || !columns.length || columns.some(column => column[3])) return;
+  const { name, columns, columnRange } = tables[0]!;
+  if (columnRange || !/^\w+$/.test(name) || !columns.length || columns.some(column => column[3])) return;
   const signature = name.toLowerCase();
   const files = sliceCommitPaths(target, commit);
   function unchanged(file: string) {

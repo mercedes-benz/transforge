@@ -61,7 +61,7 @@ const runningPods = () => kube(["get", "pods", "-n", "tf4", "--field-selector=st
   .then(data => pods.parse(data));
 
 /** Returns job Metrics. */
-export function jobMetrics(databaseUrl = defaultDatabaseUrl) {
+export function jobMetrics(databaseUrl = defaultDatabaseUrl, observeKubernetes = true) {
   const pool = new Pool({ connectionString: databaseUrl, max: 2, connectionTimeoutMillis: 4000, statement_timeout: 4000 });
   pool.on("error", () => {});
   const ready = (runtimeDatabaseMigrations() ? pool.query(`CREATE TABLE IF NOT EXISTS tf4_console_job_samples (
@@ -89,8 +89,8 @@ export function jobMetrics(databaseUrl = defaultDatabaseUrl) {
     }));
   }
   const tick = () => { active ??= collect().catch(() => {}).finally(() => { active = undefined; }); };
-  const timer = setInterval(tick, 15_000).unref();
-  tick();
+  const timer = observeKubernetes ? setInterval(tick, 15_000).unref() : undefined;
+  if (observeKubernetes) tick();
   let live: { at: number; value: ReturnType<typeof observe> } | undefined;
   async function observe() {
     const [workers, batch, running] = await Promise.all([
@@ -110,6 +110,7 @@ export function jobMetrics(databaseUrl = defaultDatabaseUrl) {
   }
   return {
     async counts(id: string) {
+      if (!observeKubernetes) return { workersActive: null, runWorkersActive: null, jobsActive: null };
       if (!live || Date.now() - live.at >= 15_000) live = { at: Date.now(), value: observe() };
       const { workers, jobsActive } = await live.value;
       return { workersActive: workers?.length ?? null, runWorkersActive: workers?.filter(item => item.spec.runDir.split("/")[0] === id).length ?? null, jobsActive };

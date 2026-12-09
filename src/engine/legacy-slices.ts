@@ -23,12 +23,13 @@ const tableEvidence = ({ columns, ...table }: Schema["tables"][number]) => ({
     name, type, primary, foreign ?? null, source.path === table.source.path ? source.line : source,
   ]),
 });
+type TableEvidence = ReturnType<typeof tableEvidence> & { columnRange?: { first: number; last: number; total: number } };
 /** Describes packet. */
 export type Packet = {
   unit: Omit<Unit, "dependsOn">; name?: string; entryPoint?: Entry; anchor: string;
   context: Awaited<ReturnType<typeof draftContext>>[number]; phase: "source" | "wiring";
   packet: number; packets: number;
-  evidence?: { tables?: ReturnType<typeof tableEvidence>[]; sql?: Schema["sql"]; obligations?: Trace["obligations"];
+  evidence?: { tables?: TableEvidence[]; sql?: Schema["sql"]; obligations?: Trace["obligations"];
     validation?: Trace["validation"]["rules"] };
 };
 
@@ -148,14 +149,31 @@ export async function legacySlices(runDir: string, plan: SlicePlan, rules: Locke
     };
     const fits = (packet: Omit<Packet, "packet" | "packets">) =>
       estimate([{ ...packet, packet: Number.MAX_SAFE_INTEGER, packets: Number.MAX_SAFE_INTEGER }]) <= limit;
-    function split<T>(items: T[], make: (items: T[]) => Omit<Packet, "packet" | "packets">): ReturnType<typeof make>[] {
+    type Part = Omit<Packet, "packet" | "packets">;
+    const tooLarge = (part: Part) => new Error(`One ${part.phase} entry for ${unit.id} exceeds the enterprise generation pre-dispatch budget.`);
+    function split<T>(items: T[], make: (items: T[]) => Part, single?: (part: Part) => Part[]): Part[] {
       const part = make(items);
       if (fits(part)) return [part];
-      if (items.length < 2) throw new Error(`One ${part.phase} entry for ${unit.id} exceeds the enterprise generation pre-dispatch budget.`);
+      if (items.length < 2) {
+        if (single) return single(part);
+        throw tooLarge(part);
+      }
       const middle = Math.floor(items.length / 2);
-      return [...split(items.slice(0, middle), make), ...split(items.slice(middle), make)];
+      return [...split(items.slice(0, middle), make, single), ...split(items.slice(middle), make, single)];
     }
-    const parts = split(context, source);
+    function splitTableEvidence(part: Part) {
+      const { tables = [], ...other } = part.evidence ?? {};
+      const base = { ...part, evidence: Object.keys(other).length ? other : undefined };
+      if (!tables.length || !fits(base)) throw tooLarge(part);
+      const fragments = tables.flatMap(table => split(table.columns.map((column, index) => ({ column, index })), columns => {
+        const fragment = columns.length === table.columns.length ? table : { ...table,
+          columns: columns.map(item => item.column),
+          columnRange: { first: columns[0]!.index + 1, last: columns.at(-1)!.index + 1, total: table.columns.length } };
+        return { ...base, evidence: { tables: [fragment] } };
+      }));
+      return Object.keys(other).length ? [base, ...fragments] : fragments;
+    }
+    const parts = split(context, source, splitTableEvidence);
     if (screen?.requiredApi.length) parts.push(...split(screen.requiredApi, requiredApi =>
       ({ ...base, entryPoint: { ...screen, requiredApi }, context: [], phase: "wiring" })));
     for (const [i, part] of parts.entries()) {

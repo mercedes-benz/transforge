@@ -28,11 +28,14 @@ const pods = z.object({ items: z.array(z.object({ status: z.object({
 }).optional() })) });
 const envName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/);
 type SecretRefs = Record<string, { name: string; key: string }>;
+const mountedConfig = z.strictObject({ name: z.string().min(1).max(63).regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/),
+  key: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/) });
+export const gateConfigDirectory = "/etc/tf4/gate-config";
 type Gate = {
   id: string; workspace: string; directory?: string; command: readonly string[];
   image?: string; mountWorkspace?: boolean;
   timeoutSeconds?: number; env?: Record<string, string>; secretRefs?: SecretRefs; readOnly?: boolean;
-  port?: number; healthPath?: string; tcp?: boolean;
+  port?: number; healthPath?: string; tcp?: boolean; configFile?: z.input<typeof mountedConfig>;
 };
 type Control = (args: string[], input?: string) => Promise<string>;
 
@@ -81,9 +84,10 @@ export class TwinJobs {
     const refs = Object.entries(gate.secretRefs ?? {}).map(([name, ref]) => ({ name: envName.parse(name),
       valueFrom: { secretKeyRef: { name: label.parse(ref.name), key: z.string().regex(/^[A-Za-z0-9._-]+$/).parse(ref.key) } } }));
     const mount = gate.mountWorkspace !== false;
+    const config = gate.configFile && mountedConfig.parse(gate.configFile);
     const manifest = { apiVersion: "batch/v1", kind: "Job", metadata: { name, namespace },
       spec: { activeDeadlineSeconds, backoffLimit: 0, ttlSecondsAfterFinished: 300,
-        template: { metadata: { labels: { "tf4.transforge.io/twin-gate": "true" } }, spec: {
+        template: { metadata: { labels: { "tf4.transforge.io/twin-gate": workload } }, spec: {
           serviceAccountName: workload, automountServiceAccountToken: false, enableServiceLinks: false, restartPolicy: "Never",
           imagePullSecrets: [{ name: pullSecret }],
           nodeSelector: { [nodeLabel]: pool },
@@ -94,11 +98,13 @@ export class TwinJobs {
             securityContext: { readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } },
             resources: { requests: { cpu: "500m", memory: "1Gi" }, limits: { cpu: "2", memory: "4Gi" } },
             volumeMounts: [...(mount ? [{ name: "workspace", mountPath: "/workspace", subPath, readOnly: gate.readOnly === true }] : []),
+              ...(config ? [{ name: "gate-config", mountPath: gateConfigDirectory, readOnly: true }] : []),
               { name: "tmp", mountPath: "/tmp" }],
             ...(port && { ports: [{ containerPort: port }],
               readinessProbe: { ...(gate.tcp ? { tcpSocket: { port } } : { httpGet: { path: health, port } }), periodSeconds: 2 } }),
           }],
           volumes: [...(mount ? [{ name: "workspace", persistentVolumeClaim: { claimName: claim } }] : []),
+            ...(config ? [{ name: "gate-config", configMap: { name: config.name, items: [{ key: config.key, path: config.key }] } }] : []),
             { name: "tmp", emptyDir: { sizeLimit: "8Gi" } }],
         } },
       },

@@ -5,6 +5,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { withAgentAdmission } from "../agents/cluster-admission.ts";
 import { agentNamespace, agentRunManifest, agentRunName, kubectl } from "../agents/crossplane.ts";
 import { currentLegacySession } from "../console/legacy-session.ts";
 import type { Project } from "../project/schema.ts";
@@ -42,9 +43,11 @@ async function startLegacySession(runsRoot: string, runDir: string, project: Leg
     readOnlyPaths: project.parityReadOnlyPaths ?? [],
   }));
   const name = agentRunName(path.basename(runDir), number);
-  const claim = agentRunManifest({ name, namespace: agentNamespace(), runtime: "legacy-browser", image: "tf4/agent-controller-browser:0.1.0",
+  const namespace = agentNamespace();
+  const claim = agentRunManifest({ name, namespace, runtime: "legacy-browser", image: "tf4/agent-controller-browser:0.1.0",
     runDir: path.relative(runsRoot, directory), timeoutSeconds: jobTimeout, rawTokenBudget: 1, env: {}, vnc: true });
-  await control(["apply", "-f", "-", "--request-timeout=10s"], JSON.stringify(claim));
+  await withAgentAdmission(namespace, name, control, () =>
+    control(["apply", "-f", "-", "--request-timeout=10s"], JSON.stringify(claim)));
   return { name, turn, launchedAt: Date.now() };
 }
 

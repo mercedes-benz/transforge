@@ -43,7 +43,8 @@ async function agentDefinition(repo: string, id: string) {
 const skillMetadata = z.strictObject({
   name: assetId, description: z.string().trim().min(1).max(1024), trigger: z.string().trim().min(1).max(1024),
 });
-const playbookSelection = z.object({ skills: z.array(assetId).max(30).optional() });
+export const architecturePresentationSkill = "playbooks/architecture-presentation.skill.md";
+const playbookSelection = z.object({ skills: z.array(assetId).max(30).optional(), presentationArchitecture: z.object({}).optional() });
 const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 async function playbookSkill(repo: string, id: string) {
@@ -87,14 +88,16 @@ export async function readRunAssets(repo: string, playbook: string, agentId: str
   if (!config.image) throw new Error("The selected agent has no runtime image.");
   const relative = path.relative(repo, playbook);
   const book = await asset(repo, relative);
-  const selected = new Set(playbookSelection.parse(parse(book.contents)).skills);
+  const selection = playbookSelection.parse(parse(book.contents));
+  const selected = new Set(selection.skills);
   const skills = new Set([...config.skills, ...selected]);
   const [resolvedSkills, prompts] = await Promise.all([
     Promise.all([...skills].map(id => selected.has(id) ? playbookSkill(repo, id) : asset(repo, `skills/${id}.md`))),
     readdir(path.join(repo, "prompts")).then(files => Promise.all(files.filter(file => file.endsWith(".hbs"))
       .map(file => asset(repo, `prompts/${file}`)))),
   ]);
-  return [source, book, ...resolvedSkills, ...prompts];
+  const presentation = selection.presentationArchitecture ? await asset(repo, architecturePresentationSkill) : undefined;
+  return [source, book, ...resolvedSkills, ...prompts, ...(presentation ? [presentation] : [])];
 }
 
 /** Returns active Agent. */

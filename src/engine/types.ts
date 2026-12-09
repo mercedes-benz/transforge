@@ -16,11 +16,13 @@ import type { NewRunOptions } from "./run-options.ts";
 
 /** Describes run Args. */
 export interface RunArgs { runId: string; projectFile: string; playbookFile: string; agentId?: string; options?: NewRunOptions; only?: string[]; runBudget?: number; referencesDir?: string;
+  workerPreflight?: boolean; clusterAdmitted?: boolean;
   /** Reuse verified salvage workspaces from this earlier run (re-checked here) for every category not listed in `redo`. */
   reuse?: string; redo?: string[] }
 /** Describes run Deps. */
 export interface RunDeps {
   runsDir: string;
+  preflight?(): Promise<void>;
   seedDirectory?: string;
   repo?: string;
   agentFor(runId: string, runDir: string, budgets: AgentBudget, agent: Playbook["agent"],

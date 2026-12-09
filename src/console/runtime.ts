@@ -1,13 +1,16 @@
 // Implements runtime.
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
+import { randomUUID } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { DBOSClient } from "@dbos-inc/dbos-sdk";
 import { z } from "zod";
 import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
 import { BudgetedAgent } from "../agents/agent.ts";
-import { CrossplaneAgent, preflightCrossplane } from "../agents/crossplane.ts";
+import { CrossplaneAgent, kubectl, preflightCrossplane } from "../agents/crossplane.ts";
+import { agentCapacityAvailable } from "../agents/cluster-admission.ts";
+import { verifyAgentEgressDns } from "../agents/egress-dns.ts";
 import { CrossplaneBlocks } from "../blocks/browser.ts";
 import { configuredVerifyBuilder } from "../checks/verify-image-builder.ts";
 import { configuredVerifyDeployment } from "../checks/verify-deployment-producer.ts";
@@ -16,17 +19,19 @@ import { git } from "../engine/fsutil.ts";
 import { readNfrRevision } from "../engine/nfr-contract-revision.ts";
 import { readPlanV2 } from "../engine/legacy-plan-v2.ts";
 import { registerRunWorkflow, runWorkflowName } from "../engine/run.ts";
-import type { NewRunOptions } from "../engine/run-options.ts";
+import { newRunOptions, type TwinRunOptions } from "../engine/run-options.ts";
 import { sourceOnlyTopic } from "../engine/source-only.ts";
 import { compileTwinCandidate } from "../engine/twin-compiler.ts";
 import { loadTwinProject, registerTwinGeneration, twinGenerationWorkflowName, type TwinCandidateDriver } from "../engine/twin-generation.ts";
 import { DbosEsb, withClient } from "../esb/dbos.ts";
+import { configuredAdmission } from "../esb/cluster-admission.ts";
 import { approvalTopic, type Approval } from "../esb/index.ts";
 import { runQueue } from "../esb/run-queue.ts";
 import { loadPlaybook } from "../playbook/schema.ts";
 import { loadProject } from "../project/schema.ts";
 import { cleanRetryTarget, enterpriseRetryStep, legacyBlockedBeforeGeneration, promotionFiles, promotionProvenance, retryProvenance, type RunAction } from "./actions.ts";
 import { containedFile, runId } from "./artifacts.ts";
+import { relayAdmission } from "./admission-dispatch.ts";
 import { withReplaySetting } from "./replay-setting.ts";
 import { provedEnterpriseRewind, rewindJournalDigest } from "./rewind-proof.ts";
 import type { ConsoleVerifier } from "./verifier-config.ts";
@@ -66,11 +71,17 @@ export async function catalog(repo: string, configuration?: string) {
 }
 
 /** Run Runtime. */
-export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap<string, TwinCandidateDriver>, verifier?: ConsoleVerifier) {
+export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap<string, TwinCandidateDriver>, verifier?: ConsoleVerifier,
+  env = process.env) {
+  const admission = configuredAdmission(env);
+  const queueOnly = env.TF4_CONSOLE_QUEUE_ONLY === "1";
+  const remoteWorker = Boolean(admission);
+  let stopRelay: (() => Promise<void>) | undefined;
   let worker: ReturnType<typeof configure> | undefined;
   const getWorker = () => worker ??= configure().catch(error => { worker = undefined; throw error; });
   async function configure() {
-    await preflightCrossplane();
+    if (queueOnly && !admission) throw new Error("This Console cannot execute workflows locally.");
+    if (!admission && !env.TF4_WORKER_EXECUTOR) await preflightCrossplane();
     const esb = new DbosEsb();
     registerWorkerSmoke(esb, runsRoot, process.env.TF4_WORKER_FAKE_IMAGE);
     const replay = configuredRuntimeReplay(verifier);
@@ -89,7 +100,8 @@ export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap
     const twin = registerTwinGeneration(esb, { repo, runsRoot, drivers, compile: compileTwinCandidate,
       agentFor: (config, runDir, assets, modelOverrides) => new BudgetedAgent(new CrossplaneAgent({ runsRoot, runDir, assets, modelOverrides,
         runtime: config.runtime, images: { [config.runtime]: config.image } }), path.join(runDir, "receipts"),
-      { perTurnRawTokens: config.rawTokenBudget, perRunRawTokens: config.rawTokenBudget * (config.slices ? config.outputs.length : 1) }),
+      { perTurnRawTokens: Math.max(config.rawTokenBudget, config.presentationBudget ?? 0),
+        perRunRawTokens: config.rawTokenBudget * (config.slices ? config.outputs.length : 1) + 2 * (config.presentationBudget ?? 0) }),
     });
     await esb.launch();
     try { await esb.registerQueue(runQueue); }
@@ -124,7 +136,8 @@ export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap
       const startStep = enterpriseRetryStep(row.workflowName, row.status, steps);
       if (startStep !== undefined) {
         if (!cleanRetryTarget(target)) return;
-        const toVersion = (await getWorker()).esb.applicationVersion();
+        const toVersion = remoteWorker ? env.TF4_WORKER_VERSION : (await getWorker()).esb.applicationVersion();
+        if (!toVersion) return;
         const checkpoint = steps.find(step => step.functionID === startStep);
         if (row.applicationVersion === toVersion || (plan && row.applicationVersion && checkpoint &&
             await provedEnterpriseRewind(root, { runId: id, fromVersion: row.applicationVersion, toVersion,
@@ -144,7 +157,7 @@ export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap
         (step.name === "twin:promote" && step.error)) ||
       !await promotionProvenance(target, steps)) return;
     const files = await promotionFiles(repo, row.input?.[0]);
-    if (!files) return;
+    if (!files || files.options?.modes.legacyRuntimeUnavailable) return;
     const project = await loadTwinProject(files.projectFile);
     if (!project.deployment.driver || !drivers?.has(project.deployment.driver) ||
       project.deployment.fixtureRequirements.some(key => !process.env[key])) return;
@@ -157,14 +170,33 @@ export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap
     async confirmDeferredPhase(id: string, by: string, version: string, topic: string) {
       await withClient(client => client.send(id, { by }, topic, `${topic}:${version}`));
     },
-    async launchWorker() { await getWorker(); },
-    async start(profile: Pick<Profile, "kind" | "project" | "playbook" | "candidateRun" | "reuse">, options?: NewRunOptions) {
-      const { esb, workflow, twin } = await getWorker();
+    async launchWorker(dedicated = false) {
+      if (remoteWorker && !dedicated) return;
+      const { esb } = await getWorker();
+      if (admission) stopRelay ??= relayAdmission(admission.coordinator, esb.applicationVersion(), client =>
+        agentCapacityAvailable(admission.coordinator, admission.namespaces, kubectl, client));
+    },
+    queued: () => admission?.coordinator.queued(),
+    waiting: (id: string) => admission?.coordinator.waiting(id),
+    async start(profile: Pick<Profile, "kind" | "project" | "playbook" | "candidateRun" | "reuse">, options?: TwinRunOptions) {
+      await verifyAgentEgressDns(env.TF4_AGENT_EGRESS_DNS);
+      const worker = queueOnly || admission ? undefined : await getWorker();
       const project = await (profile.kind === "twin" ? loadTwinProject(profile.project) : loadProject(profile.project));
-      const id = `${project.name}-${Date.now()}`;
+      const id = `${project.name}-${Date.now()}${admission ? `-${randomUUID().slice(0, 8)}` : ""}`;
       const args = { runId: id, projectFile: profile.project, playbookFile: profile.playbook, agentId: options?.agentId ?? "codex", options };
-      if (profile.kind === "twin") await esb.start(twin, id, { ...args, candidateRun: profile.candidateRun }, runQueue);
-      else await esb.start(workflow, id, { ...args, reuse: profile.reuse }, runQueue);
+      const conversion = { ...args, options: profile.kind === "conversion" ? newRunOptions.optional().parse(options) : undefined, reuse: profile.reuse };
+      const input = profile.kind === "twin" ? { ...args, candidateRun: profile.candidateRun } : conversion;
+      const workflowName = profile.kind === "twin" ? twinGenerationWorkflowName : runWorkflowName;
+      if (admission) await admission.coordinator.queue({ id, project: project.name, workflow: workflowName, input });
+      else if (worker) {
+        if (profile.kind === "twin") await worker.esb.start(worker.twin, id, input, runQueue);
+        else await worker.esb.start(worker.workflow, id, conversion, runQueue);
+      } else {
+        await withClient(client => client.enqueue({
+          workflowName,
+          workflowID: id, queueName: runQueue, appVersion: env.TF4_WORKER_VERSION,
+        }, { ...input, workerPreflight: true }));
+      }
       return id;
     },
     approve: (id: string, gate: string, approval: Approval, version: string) =>
@@ -173,35 +205,45 @@ export function runRuntime(repo: string, runsRoot: string, drivers?: ReadonlyMap
       const candidates: RunAction[] = state === "SUSPENDED" ? ["resume"] :
         root && ["ERROR", "SUCCESS"].includes(state) ? ["retry", "promote"] : [];
       if (!candidates.length) return [];
-      return withClient(async client => (await Promise.all(candidates.map(async action =>
-        await planAction(client, action, id, root, state, version) ? action : undefined)))
+      return withClient(async client => (await Promise.all(candidates.map(async action => {
+        const plan = await planAction(client, action, id, root, state, version);
+        if (plan && (!remoteWorker || plan.kind === "resume" && plan.applicationVersion === env.TF4_WORKER_VERSION ||
+          plan.kind === "enterprise-retry" || admission && plan.kind === "promote")) return action;
+      })))
         .filter(action => action !== undefined));
     },
     async action(action: Exclude<RunAction, "source-only" | "start-deferred-parity" | "attest-sign-in">, id: string, root: string | undefined, state: string, version: string) {
       return withClient(async client => {
         const plan = await planAction(client, action, id, root, state, version);
         if (!plan) return;
-        const { esb, twin } = await getWorker();
+        const worker = remoteWorker ? undefined : await getWorker();
+        const applicationVersion = remoteWorker ? env.TF4_WORKER_VERSION : worker?.esb.applicationVersion();
         if (plan.kind === "resume") {
-          if (plan.applicationVersion !== esb.applicationVersion() || !await planAction(client, action, id, root, state, version)) return;
+          if (!applicationVersion || plan.applicationVersion !== applicationVersion || !await planAction(client, action, id, root, state, version)) return;
           await client.resumeWorkflow(id, { queueName: runQueue });
           return { id };
         }
         if (plan.kind === "enterprise-retry") {
-          await client.rewindWorkflow(id, { startStep: plan.startStep, queueName: runQueue, applicationVersion: esb.applicationVersion() });
+          if (!applicationVersion) return;
+          await client.rewindWorkflow(id, { startStep: plan.startStep, queueName: runQueue, applicationVersion });
           return { id };
         }
         const { next } = plan;
         if (plan.kind === "retry") {
-          if ("blockedVersion" in plan && plan.blockedVersion === esb.applicationVersion()) return;
-          await client.forkWorkflow(id, 0, { newWorkflowID: next, applicationVersion: esb.applicationVersion(), queueName: runQueue });
+          if (remoteWorker || "blockedVersion" in plan && plan.blockedVersion === applicationVersion) return;
+          await client.forkWorkflow(id, 0, { newWorkflowID: next, applicationVersion, queueName: runQueue });
           return { id: next, parentRun: id };
         }
-        await esb.start(twin, next, { ...plan.files, runId: next, candidateRun: id, agentId: "codex" }, runQueue);
+        const input = { ...plan.files, runId: next, candidateRun: id, agentId: "codex" };
+        if (admission) {
+          const project = await loadTwinProject(plan.files.projectFile);
+          await admission.coordinator.queue({ id: next, project: project.name, workflow: twinGenerationWorkflowName, input });
+        } else if (worker) await worker.esb.start(worker.twin, next, input, runQueue);
+        else return;
         return { id: next };
       });
     },
-    async shutdown() { if (worker) await (await worker).esb.shutdown(); },
+    async shutdown() { await stopRelay?.(); if (worker) await (await worker).esb.shutdown(); await admission?.close(); },
   };
 }
 
@@ -236,7 +278,8 @@ export async function timeline(repo: string, id: string) {
       ...(row.workflowName === twinGenerationWorkflowName && input.success && input.data.candidateRun ? { candidateRun: input.data.candidateRun } : {}),
       started: row.createdAt, finished: row.completedAt, retries: row.recoveryAttempts,
       budget: input.success ? input.data.runBudget ?? playbook?.budgets.perRunRawTokens ??
-        (twin?.generation && twin.generation.rawTokenBudget * (twin.generation.slices ? twin.generation.outputs.length : 1)) : undefined,
+        (twin?.generation && twin.generation.rawTokenBudget * (twin.generation.slices ? twin.generation.outputs.length : 1) +
+          2 * (twin.presentationArchitecture?.rawTokenBudget ?? 0)) : undefined,
       steps: steps?.map(step => ({
         id: step.functionID, name: step.name, failed: Boolean(step.error),
         started: step.startedAtEpochMs, finished: step.completedAtEpochMs,

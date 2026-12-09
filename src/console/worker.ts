@@ -10,7 +10,7 @@ if (!process.env.TF4_DATABASE_URL) throw new Error("TF4_DATABASE_URL is required
 const runtime = runRuntime(process.cwd(), path.resolve(process.env.TF4_RUNS_DIR ?? "runs"), twinDrivers);
 const readiness = process.env.TF4_WORKER_EXECUTOR ? "/tmp/tf4-worker-ready" : undefined;
 if (readiness) await rm(readiness, { force: true });
-await runtime.launchWorker();
+await runtime.launchWorker(true);
 if (readiness) await writeFile(readiness, "");
 const shutdown = () => {
   void (async () => {

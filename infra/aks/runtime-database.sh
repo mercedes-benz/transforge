@@ -7,6 +7,10 @@ runtime_psql() {
   k exec -i statefulset/postgres -- psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"
 }
 
+configure_age_provisioner() {
+  runtime_psql tf4_import < infra/postgres/20-age-provisioner.sql
+}
+
 configure_runtime_database() {
   set +x
   local runtime_exists app_password database
@@ -25,6 +29,7 @@ SQL
   for database in tf4 tf4_import; do
     runtime_psql "$database" < infra/aks/runtime-grants.sql
   done
+  configure_age_provisioner
   if [[ -z "$runtime_exists" ]]; then
     app_password=$(openssl rand -hex 32)
     printf '%s\n' '\password tf4_app' "$app_password" "$app_password" | runtime_psql postgres >/dev/null

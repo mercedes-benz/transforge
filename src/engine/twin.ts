@@ -7,10 +7,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { runDocumentation } from "../../modules/doc-runner/index.ts";
 import { compileGate } from "../../modules/gate-compiler-static/index.ts";
-import { buildSchemaGraph, PostgresGraph } from "../../modules/graph-domain-builder/index.ts";
-import { decompileJava, extractLiquibase } from "../../modules/salvage-java-decompiler/index.ts";
+import { PostgresGraph } from "../../modules/graph-domain-builder/index.ts";
+import { decompileJava } from "../../modules/salvage-java-decompiler/index.ts";
 import { compareApi, compareBrowser, parityLoop, responseProjection, type Twin } from "../../modules/twin-browser-api/index.ts";
 import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
+import { salvageLocalGraph } from "../../modules/twin-browser-api/schema-salvage.ts";
 import { compareMutation, type Row } from "../../modules/twin-db-diff/index.ts";
 import { clientAccessToken } from "../../modules/twin-iam-keycloak/index.ts";
 import { defaultDatabaseUrl } from "../esb/dbos.ts";
@@ -43,10 +44,8 @@ export async function runTwin(input: { playbookFile: string; sourceRoot: string;
   const receiptsDir = path.join(input.runDir, "receipts");
   await mkdir(receiptsDir, { recursive: true });
   if (input.artifact) await writeJson(path.join(input.runDir, "decompiler.json"), await decompileJava(input.artifact));
-  const schema = await extractLiquibase(input.sourceRoot, playbook.salvage.liquibase);
-  await writeJson(path.join(input.runDir, "liquibase.json"), schema);
+  const snapshot = await salvageLocalGraph(playbook.salvage, input.sourceRoot, input.runDir);
   const graph = new PostgresGraph(defaultDatabaseUrl);
-  const snapshot = buildSchemaGraph(schema);
   for (const test of playbook.api) {
     for (const side of ["legacy", "target"] as const)
       snapshot.nodes.push({ id: `${side}-api/${test.id}`, kind: `${side}-api`, name: `${test.method} ${typeof test.path === "string" ? test.path : test.path[side]}` });

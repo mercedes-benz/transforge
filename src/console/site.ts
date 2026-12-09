@@ -7,6 +7,7 @@ export const site: ReadonlyMap<string, readonly [filename: string, contentType: 
   ["/detail.mjs", ["detail.mjs", "text/javascript; charset=utf-8"]],
   ["/operator.mjs", ["operator.mjs", "text/javascript; charset=utf-8"]],
   ["/onboarding.mjs", ["onboarding.mjs", "text/javascript; charset=utf-8"]],
+  ["/readiness.mjs", ["readiness.mjs", "text/javascript; charset=utf-8"]],
   ["/legacy-decisions.mjs", ["legacy-decisions.mjs", "text/javascript; charset=utf-8"]],
   ["/decision-groups.mjs", ["decision-groups.mjs", "text/javascript; charset=utf-8"]],
   ["/operator-decisions.mjs", ["operator-decisions.mjs", "text/javascript; charset=utf-8"]],

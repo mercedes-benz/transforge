@@ -6,12 +6,14 @@ import { z } from "zod";
 /** Defines models. */
 export const models = { primary: "gpt-6.2-sol", secondary: "gpt-6-luna" } as const;
 const model = z.enum([models.primary, models.secondary]);
+export const legacyUnavailableReason = z.string().trim().min(1).max(240).regex(/^\P{Cc}+$/u);
 /** Run Modes. */
 export const runModes = z.strictObject({
   sameLookAndFeel: z.boolean(), salvageAndDomainGraph: z.boolean(), strictTwinParity: z.boolean(),
   liveReplay: z.boolean().optional(),
   sourceOnly: z.boolean().optional(),
   deferParity: z.boolean().optional(),
+  legacyRuntimeUnavailable: legacyUnavailableReason.optional(),
 });
 /** Defines operator Settings. */
 export const operatorSettings = z.strictObject({
@@ -39,3 +41,5 @@ export const newRunOptions = z.strictObject({
 });
 /** Describes new Run Options. */
 export type NewRunOptions = z.infer<typeof newRunOptions>;
+export const twinRunOptions = newRunOptions.partial({ oldApplicationUrl: true });
+export type TwinRunOptions = z.infer<typeof twinRunOptions>;

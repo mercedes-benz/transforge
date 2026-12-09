@@ -3,7 +3,7 @@
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Local hybrid domain graph
 
-`infra/compose.yaml` builds the PostgreSQL 16.4 image for linux/amd64 from pinned inputs: the official Apache AGE 1.6.0 PG16 release archive and pgvector 0.8.2. Fresh databases initialize `tf4_domain_graph` and `public.tf4_domain_graphs` automatically. Each graph save updates the AGE graph and the existing JSON snapshot in one transaction. Relationships have the declared structural labels; old or unknown labels are retained as `RELATES_TO` with their original names.
+`infra/compose.yaml` builds the PostgreSQL 16.4 image for linux/amd64 from pinned inputs: the official Apache AGE 1.6.0 PG16 release archive and pgvector 0.8.2. Fresh databases initialize `public.tf4_domain_graphs` automatically. Each graph save records the JSON snapshot and creates its AGE mirror in one transaction. AGE mirror names are derived from the run ID and snapshot; saving the same snapshot reuses its validated mirror. A new run or changed snapshot gets its own mirror. The legacy shared `tf4_domain_graph` and inconsistent graph identities are left untouched. Relationships have the declared structural labels; old or unknown labels are retained as `RELATES_TO` with their original names.
 
 **Embeddings.** Backfill and cosine search work offline with deterministic, normalized 1536-dimensional hashed trigrams. This measures lexical similarity, not semantic similarity. Each vector records its producer in `embedding_model` and its dimension in the pgvector value. Partial HNSW indexes cover 1536-dimensional and half-precision 3072-dimensional cosine searches. Search only compares embeddings from the same model and dimension.
 
@@ -22,6 +22,7 @@ The approved Azure deployment is `text-embedding-3-large` on the OpenAI-compatib
 
    ```sh
    docker compose -f infra/compose.yaml exec -T postgres psql -X -U tf4 -d tf4 -f /docker-entrypoint-initdb.d/10-domain-graph.sql
+   docker compose -f infra/compose.yaml exec -T postgres psql -X -U tf4 -d tf4 -f /docker-entrypoint-initdb.d/20-age-provisioner.sql
    ```
 
 3. Mirror existing snapshots without running workflows:
@@ -33,4 +34,6 @@ The approved Azure deployment is `text-embedding-3-large` on the OpenAI-compatib
 4. Compare the DBOS table counts and workflow status counts against the pre-cutover values. Verify the extensions and that embeddings are still null.
 5. To roll back, stop the new container, then start `postgres:16.4` with the pre-migration rollback volume mounted at `/var/lib/postgresql/data` and port `127.0.0.1:54329` mapped to 5432. Do not reuse the migrated volume with the old image. The rollback volume contains only pre-cutover data; preserve the migrated volume separately if it has received subsequent writes.
 
-Use a freshly initialized **isolated** database for the AGE test: set `TF4_DATABASE_URL` to its URL and run `TF4_AGE=1 npm test`.
+The AKS `database` and `worker` deploy steps apply `infra/postgres/20-age-provisioner.sql` as the admin in `tf4_import`. The NOLOGIN provisioner owns the two AGE functions and holds database `CREATE`; `tf4_app` can invoke those functions but has neither database `CREATE` nor direct graph-catalog access. The provisioner creates labels and grants only the schema, table, and sequence access needed to populate each new mirror. It does not modify existing graphs. AGE initializes in graph-writing sessions through its installed type function without requiring permission to load libraries.
+
+For the restricted-role AGE test, prepare a fresh **isolated** database with both PostgreSQL migrations and `infra/aks/runtime-grants.sql`. Create the restricted `tf4_app` login before applying the provisioner migration, set `TF4_DATABASE_URL` to its test database URL, and run `TF4_AGE=1 node --import tsx --test tests/domain-graph-age.test.ts`.

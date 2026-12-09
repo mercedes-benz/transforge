@@ -63,19 +63,22 @@ type JobOptions = {
   secrets?: Record<string, { name: string; key: string }>;
   tmp?: boolean;
   postgresSocket?: boolean;
+  postgresUid?: number;
   validateManifest?: boolean;
   deadlineSeconds?: number;
 };
 /** Implements the verify Namespace. */
 export class VerifyNamespace {
   readonly namespace: string;
-  constructor(private readonly kubectl: Kube = verifyKubectl(), corporateNamespace?: string, private readonly aksHost?: string) {
+  constructor(private readonly kubectl: Kube = verifyKubectl(), corporateNamespace?: string, private readonly aksHost?: string,
+    verifierId = randomUUID().replaceAll("-", "").slice(0, 16)) {
     this.namespace = corporateNamespace ? snapshotNamespace.parse(corporateNamespace) :
-      `tf4-verify-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+      `tf4-verify-${z.string().regex(/^[a-f0-9]{16}$/).parse(verifierId)}`;
   }
 
-  static candidate(target: ReturnType<typeof aksVerifier>) {
-    return target ? new VerifyNamespace(verifyKubectl(target.kubeconfig, target.context, 720_000), undefined, target.host) : new VerifyNamespace();
+  static candidate(target: ReturnType<typeof aksVerifier>, verifierId?: string) {
+    return target ? new VerifyNamespace(verifyKubectl(target.kubeconfig, target.context, 720_000), undefined, target.host, verifierId) :
+      new VerifyNamespace();
   }
 
   command(args: string[], stdin?: string | Buffer, maxBuffer?: number) {
@@ -179,7 +182,9 @@ export class VerifyNamespace {
       ...resource("batch/v1", "Job", name, { backoffLimit: 0, activeDeadlineSeconds,
         template: {
           metadata: { labels: { [runLabel]: name } },
-          spec: { ...restrictedPod, restartPolicy: "Never", ...(signing || snapshot ? { terminationGracePeriodSeconds: 1 } : {}),
+          spec: { ...restrictedPod, ...(options.postgresUid && { securityContext: {
+              ...restrictedPod.securityContext, runAsUser: options.postgresUid, runAsGroup: options.postgresUid, fsGroup: options.postgresUid,
+            } }), restartPolicy: "Never", ...(signing || snapshot ? { terminationGracePeriodSeconds: 1 } : {}),
             ...(this.aksHost && { nodeSelector: { "kubernetes.azure.com/agentpool": "agents" },
               tolerations: [{ key: "workload", operator: "Equal", value: "tf4-agents", effect: "NoSchedule" }] }),
             volumes: [{ name: "work", emptyDir: { sizeLimit: "1Gi" } },
@@ -231,8 +236,19 @@ export class VerifyNamespace {
 
   async close() {
     if (snapshotNamespace.safeParse(this.namespace).success) throw new Error("Snapshot namespaces are operator-managed.");
-    if (!this.aksHost) await this.command(["delete", "objects.kubernetes.m.crossplane.io", "--all", "--wait=true", "--timeout=60s"]);
-    await this.kubectl(["delete", "namespace", this.namespace, "--ignore-not-found", "--wait=true", "--timeout=60s"]);
+    if (!this.aksHost) {
+      await this.command(["delete", "objects.kubernetes.m.crossplane.io", "--all", "--wait=true", "--timeout=60s"]);
+      await this.kubectl(["delete", "namespace", this.namespace, "--ignore-not-found", "--wait=true", "--timeout=60s"]);
+      return;
+    }
+    await this.kubectl(["--request-timeout=5s", "delete", "namespace", this.namespace, "--ignore-not-found", "--wait=false"]);
+    const deadline = Date.now() + 60_000;
+    do {
+      const namespace = await this.kubectl(["--request-timeout=5s", "get", "namespace", this.namespace, "--ignore-not-found", "-o", "name"]);
+      if (!namespace.toString().trim()) return;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    } while (Date.now() < deadline);
+    throw new Error("Timed out waiting for the verifier namespace to be deleted.");
   }
 }
 

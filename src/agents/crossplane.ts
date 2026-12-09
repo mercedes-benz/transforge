@@ -9,9 +9,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { withAgentAdmission } from "./cluster-admission.ts";
 import { admitStandaloneAgentRun, currentAgentRunFence, registerAgentRun, whileAgentRunUnfenced } from "../esb/takeover-fence.ts";
 import { AgentRunQuiescenceUnverified, InterruptedAgentTurn, type Agent, type AgentResult, type AgentTurn, type TurnLimits } from "./agent.ts";
 import { withStructuredSkills, type ReceiptAsset } from "./assets.ts";
+import { verifyAgentEgressDns } from "./egress-dns.ts";
 import { publishAssets, removeMountedPrompt, type AssetProjection } from "./mount-assets.ts";
 import { stopAgentRunPod } from "./takeover-pod.ts";
 import { collectWorkspace, stageWorkspace } from "./workspace-transfer.ts";
@@ -201,10 +203,12 @@ export class CrossplaneRunner {
     const isolated = ephemeral() && process.env.TF4_TWIN_GATE_EXECUTOR === "kubernetes";
     const name = agentRunName(`${isolated ? "twin-" : ""}${path.basename(runDir)}`, number);
     const namespace = this.options.namespace ?? agentNamespace();
+    const egress = await verifyAgentEgressDns(process.env.TF4_AGENT_EGRESS_DNS);
+    if (egress) writeFileSync(path.join(turnDir, "egress-dns.json"), JSON.stringify(egress, null, 2));
     const assets = this.options.assets ? await publishAssets(this.control, runDir, name, namespace, this.options.assets, prompt, isolated) : undefined;
     const manifest = agentRunManifest({ name, namespace, runtime: spec.runtime, image, runDir: path.relative(runsRoot, turnDir), timeoutSeconds,
       rawTokenBudget: Math.max(1, spec.budget), secretName: this.options.secretName, controllerMode: spec.controllerMode, vnc: spec.vnc, env: {}, assets });
-    const uid = await registerAgentRun({ name, namespace }, async registered => {
+    const uid = await withAgentAdmission(namespace, name, this.control, () => registerAgentRun({ name, namespace }, async registered => {
       const args = ["apply", "-f", "-"];
       if (registered) args.push("-o", "json", "--request-timeout=15s");
       const manifestMetadata = registered ? { ...manifest.metadata, annotations: { [managedTakeoverAnnotation]: "true" } } : manifest.metadata;
@@ -213,7 +217,7 @@ export class CrossplaneRunner {
       const { metadata } = appliedAgentRun.parse(JSON.parse(response));
       if (metadata.name !== name || metadata.namespace !== namespace) throw new Error("Applied AgentRun identity changed.");
       return metadata.uid;
-    });
+    }));
     const deadline = Date.now() + (timeoutSeconds + 120) * 1000;
     for (;;) {
       const identity = { name, namespace, uid };

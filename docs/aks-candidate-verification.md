@@ -27,6 +27,15 @@ For source-only conversion these are `transforge4/verifier-builder` and
 `transforge4/agent-verify-packager`. Before enabling deployment or replay,
 qualify the configured PostgreSQL, Flyway, and browser images and add only
 their repositories and `transforge4/verified-candidate` as needed.
+For source-only conversion with a generated seed assumption, set
+`TF4_NFR_SEED_IMAGE` on the worker to a signed, qualified PostgreSQL image
+digest with the non-root PostgreSQL account at UID/GID 999. Permit the worker
+to verify that image's signature and include its repository in the verifier
+pull token. The seed Job has no Service or TCP listener; the worker loads the
+generated schema over the pod's Unix socket through namespace-local exec.
+The run cleans up its deterministic verifier namespace; the Job has a bounded
+lifetime even if the run stops before cleanup. Local and kind continue using
+the Compose adapter.
 Apply `infra/aks/worker-verifier-image-pull.yaml` first, then
 `infra/aks/worker-verifier-image-pull-generation.yaml`. The generation policy
 clones the pull Secret only when a restricted verifier namespace is created; the
@@ -37,15 +46,43 @@ before its token expires. Only newly created namespaces receive the rotated
 credential; keep the previous credential valid until existing verifications
 finish. Deleted clones are not repaired. Never reuse the candidate push token.
 
-For an isolated Console and worker, mount the approved private project
-definitions via `TF4_PROJECTS_DIR` rather than including them in the image.
+For an isolated Console and worker, stage the approved private project
+definitions in a ConfigMap in the runtime namespace, with one `<project-id>.yaml`
+key per project and no other keys. With both deployments idle, run
+`TF4_PROJECT_CONFIGMAP=<approved-configmap> bash infra/aks/deploy.sh project-config`
+using the same AKS environment and acknowledgement as the worker rollout.
+This mounts each key as a read-only regular file under `TF4_PROJECTS_DIR` on
+both deployments; whole ConfigMap directory mounts expose symlinks that the
+catalog does not accept. Run this again after ConfigMap updates, since
+`subPath` mounts do not refresh in a running pod.
+
+The AKS Console uses `TF4_CONSOLE_QUEUE_ONLY=1` and needs no Kubernetes
+credentials for launch. Set `TF4_WORKER_VERSION` on the Console to match the
+dedicated worker when pinning workflow dispatch to a specific runtime version.
+Crossplane preflight runs as a durable step in the dedicated worker after it
+claims a Console-submitted run; a failure appears on the run page.
 Set `TF4_AGENT_WORKSPACE=ephemeral`, `TF4_AGENT_NAMESPACE` and the renderer's
 separate `TF4_AGENT_COMPOSITION` name on both processes. Configure the
 `TF4_AKS_IMAGE_CODEX`, `TF4_AKS_IMAGE_CONTROLLER_BROWSER` and
-`TF4_AKS_IMAGE_VNC` digests for their local image references. Verify the
+`TF4_AKS_IMAGE_VNC` digests for their local image references. On the worker,
+set `TF4_AKS_IMAGE_EMBEDDING` to the qualified embedding image digest when
+using a model-backed domain graph. Its transfer directory uses the writable
+`TF4_RUNS_DIR` mount shared with AgentRuns. Verify the
 display through an isolated credential-free browser fixture before launch;
 image configuration alone does not prove that the registry pull, sidecars or
 websocket proxy work.
+
+For model-backed embeddings, render the namespace-local policy from the
+operator-approved Codex model-egress policy in the same namespace:
+
+```sh
+kubectl -n "$agent_namespace" get networkpolicy "$approved_codex_policy" -o json |
+  node infra/aks/render-embedding-egress.mjs
+```
+
+Review and apply the rendered policy through the normal deployment process.
+It selects only embedding pods and copies the approved host CIDRs and TCP/443
+exactly. Re-render it when the approved destinations change.
 
 Install the [worker verifier access policies](aks-worker-source-verifier.md).
 The AKS verifier creates a restricted temporary namespace, waits for Kyverno

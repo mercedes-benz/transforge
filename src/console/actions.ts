@@ -7,7 +7,7 @@ import { z } from "zod";
 import { changedPaths } from "../engine/fsutil.ts";
 import { generatedTargetFingerprint, isRecordedCandidate, isTuningRevision } from "../engine/provenance.ts";
 import { runWorkflowName } from "../engine/run.ts";
-import { newRunOptions } from "../engine/run-options.ts";
+import { twinRunOptions } from "../engine/run-options.ts";
 import { twinGenerationWorkflowName } from "../engine/twin-generation.ts";
 import { defaultDatabaseUrl } from "../esb/dbos.ts";
 import { containedFile } from "./artifacts.ts";
@@ -21,7 +21,7 @@ export const runActionBody = z.strictObject({ stateVersion: z.string().max(64).o
 type Step = { name: string; output: unknown; error: Error | null };
 const revisionReceipt = z.object({ revision: z.string() });
 const failureReceipt = z.object({ ok: z.literal(false), next: z.enum(["stagnated", "exhausted"]), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
-const promotionInput = z.object({ projectFile: z.string(), playbookFile: z.string(), options: newRunOptions.optional() });
+const promotionInput = z.object({ projectFile: z.string(), playbookFile: z.string(), options: twinRunOptions.optional() });
 
 /** Returns lock Run Action. */
 export async function lockRunAction<T>(id: string, request: () => Promise<T>) {

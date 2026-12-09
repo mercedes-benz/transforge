@@ -3,62 +3,57 @@
 // SPDX-License-Identifier: EPL-2.0
 import { cp, lstat, mkdir, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
-import { parse } from "yaml";
 import { z } from "zod";
 import { twinPromotionDecision } from "../../modules/decision-rules/index.ts";
-import { buildSchemaGraph, PostgresGraph } from "../../modules/graph-domain-builder/index.ts";
-import { extractLiquibase } from "../../modules/salvage-java-decompiler/index.ts";
+import { PostgresGraph } from "../../modules/graph-domain-builder/index.ts";
 import { configRevision } from "./provenance.ts";
 import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
 import type { Agent } from "../agents/agent.ts";
 import { recordRunAssets } from "../agents/asset-receipt.ts";
 import { activeAgent, promptReference, readRunAssets, recordedPlaybook, renderPrompt, type ReceiptAsset } from "../agents/assets.ts";
+import { admittedWorkflow } from "../agents/cluster-admission.ts";
 import type { Esb } from "../esb/index.ts";
 import { defaultDatabaseUrl } from "../esb/dbos.ts";
 import { devLocalReceipt } from "./dev-local-receipt.ts";
 import { git, writeJson } from "./fsutil.ts";
-import { models, type NewRunOptions } from "./run-options.ts";
-import { checkTwinContract, twinRelativePath as relative, twinRuntimeContract } from "./twin-contract.ts";
+import { legacyUnavailableReason, models, type TwinRunOptions } from "./run-options.ts";
+import { runWorkerPreflight } from "./run-setup.ts";
+import { checkTwinContract } from "./twin-contract.ts";
 import type { TwinRuntimeContract } from "./twin-contract.ts";
+import { approvedForm } from "../project/legacy-auth.ts";
 import { documentTwin, readTwinGeneration, recordTwinGeneration } from "./twin-evidence.ts";
+import { salvageTwinGraph } from "./twin-schema-salvage.ts";
+import { readArchitectureGraph, writeArchitecture } from "./twin-architecture.ts";
+import { presentArchitecture } from "./twin-architecture-presentation.ts";
+import { loadTwinProject, type twinProjectSchema } from "./twin-project.ts";
 
-/** Defines twin Project Schema. */
-export const twinProjectSchema = z.strictObject({
-  name: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
-  oldApplicationUrl: z.string().url().max(500).optional(),
-  source: z.strictObject({ repo: relative, commit: z.string().regex(/^[a-f0-9]{40}$/) }),
-  sourceFiles: z.array(relative).min(1).max(100),
-  sourceRoot: relative,
-  dependencyPins: z.record(
-    z.string().regex(/^[a-zA-Z0-9@][a-zA-Z0-9@._:/-]{0,199}$/),
-    z.string().regex(/^[0-9][a-zA-Z0-9._+-]{0,99}$/),
-  ).optional(),
-  runtimeContract: twinRuntimeContract.optional(),
-  deployment: z.strictObject({
-    fixtureRequirements: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)),
-    driver: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).optional(),
-  }),
-});
-
-/** Load Twin Project. */
-export async function loadTwinProject(file: string) {
-  return twinProjectSchema.parse(parse(await readFile(file, "utf8")));
-}
+export { loadTwinProject, twinProjectSchema } from "./twin-project.ts";
 
 /** Defines twin Generation Workflow Name. */
 export const twinGenerationWorkflowName = "tf4.twin-generate";
-type Args = { runId: string; projectFile: string; playbookFile: string; candidateRun?: string; agentId?: string; options?: NewRunOptions };
-type Generation = Omit<NonNullable<Awaited<ReturnType<typeof loadTwinPlaybook>>["generation"]>, "runtime"> & { runtime: string };
+type Args = { runId: string; projectFile: string; playbookFile: string; candidateRun?: string; agentId?: string; options?: TwinRunOptions;
+  workerPreflight?: boolean; clusterAdmitted?: boolean };
+type Generation = Omit<NonNullable<Awaited<ReturnType<typeof loadTwinPlaybook>>["generation"]>, "runtime"> &
+  { runtime: string; presentationBudget?: number };
+export function twinGenerationConfig(playbook: Awaited<ReturnType<typeof loadTwinPlaybook>>, assets: ReceiptAsset[] | undefined): Generation {
+  if (!playbook.generation) throw new Error("The twin playbook has no generation contract.");
+  const selected = activeAgent(assets);
+  return { ...playbook.generation, ...(selected?.image && { runtime: selected.runtime, image: selected.image }),
+    ...(playbook.presentationArchitecture && { presentationBudget: playbook.presentationArchitecture.rawTokenBudget }) };
+}
 /** Describes twin Candidate. */
-export type TwinCandidate = Args & { runDir: string; targetRoot: string; sourceRoot: string; commit: string; runtimeContract?: TwinRuntimeContract; assets?: ReceiptAsset[] };
+export type TwinCandidate = Args & { runDir: string; targetRoot: string; sourceRoot: string; commit: string; runtimeContract?: TwinRuntimeContract; assets?: ReceiptAsset[];
+  legacyForm?: { url: string; secretName: string } };
 type Candidate = TwinCandidate;
 type Gate = { fhir: boolean; roles: boolean; database: boolean; browser: boolean; lookAndFeel?: boolean };
 const candidateRunId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,100}$/);
 const candidateReceipt = z.object({ runId: candidateRunId, commit: z.string().regex(/^[a-f0-9]{40}$/) });
 /** Describes twin Candidate Driver. */
 export type TwinCandidateDriver = {
+  formAuth?: true;
   compile(candidate: Candidate): Promise<boolean>;
   validate(candidate: Candidate): Promise<Gate>;
+  validateTarget?(candidate: Candidate): Promise<{ browser: boolean }>;
   promote(candidate: Candidate): Promise<void>;
 };
 
@@ -87,27 +82,49 @@ async function inspectOutput(root: string) {
 /** Register Twin Generation. */
 export function registerTwinGeneration(esb: Esb, deps: {
   repo: string; runsRoot: string; agentFor(config: Generation, runDir: string, assets?: ReceiptAsset[],
-    modelOverrides?: Pick<NewRunOptions, "primary" | "secondary">): Agent; driver?: TwinCandidateDriver;
+    modelOverrides?: Pick<TwinRunOptions, "primary" | "secondary">): Agent; driver?: TwinCandidateDriver;
   drivers?: ReadonlyMap<string, TwinCandidateDriver>;
-  compile?(candidate: Candidate): Promise<boolean>;
+  compile?(candidate: Candidate): Promise<boolean>; preflight?(): Promise<void>;
+  snapshotAssets?: typeof recordRunAssets; saveGraph?: PostgresGraph["save"];
+  salvage?: typeof salvageTwinGraph;
 }) {
-  return esb.register(twinGenerationWorkflowName, async (input: Args) => {
+  return esb.register(twinGenerationWorkflowName, admittedWorkflow(async (input: Args) => {
     const args = { ...input, runId: esb.workflowId?.() ?? input.runId };
+    if (args.workerPreflight) await runWorkerPreflight(esb, deps.preflight);
     if (args.options && (args.options.primary !== models.primary || args.options.secondary !== models.secondary))
       throw new Error("Twin generation and validation require the configured primary and secondary models.");
     const assets = args.agentId ? await esb.step("assets:snapshot", async () =>
-      recordRunAssets(args.runId, await readRunAssets(deps.repo, args.playbookFile, args.agentId!))) : undefined;
+      (deps.snapshotAssets ?? recordRunAssets)(args.runId, await readRunAssets(deps.repo, args.playbookFile, args.agentId!))) : undefined;
     const project = await loadTwinProject(args.projectFile);
+    const unavailable = legacyUnavailableReason.optional().parse(args.options?.modes.legacyRuntimeUnavailable);
+    const driver = project.deployment.driver ? deps.drivers?.get(project.deployment.driver) : deps.driver;
+    if (!unavailable && project.legacyAuth && (!driver?.formAuth || !approvedForm(project, process.env) ||
+        process.env.TF4_TWIN_GATE_EXECUTOR !== "kubernetes" ||
+        (args.options && args.options.oldApplicationUrl !== project.oldApplicationUrl)))
+      throw new Error("The legacy form credential binding is not approved for this Kubernetes validation.");
     const playbook = await loadTwinPlaybook(args.playbookFile, recordedPlaybook(deps.repo, args.playbookFile, assets));
-    if (!playbook.generation) throw new Error("The twin playbook has no generation contract.");
-    const selected = activeAgent(assets);
-    const config = selected?.image ? { ...playbook.generation, runtime: selected.runtime, image: selected.image } : playbook.generation;
+    if (unavailable && !playbook.allowUnavailableLegacyRuntime)
+      throw new Error("The playbook does not allow validation without the legacy runtime.");
+    if (unavailable && !args.options?.modes.salvageAndDomainGraph)
+      throw new Error("Legacy runtime unavailable requires schema salvage.");
+    if (unavailable && (args.options?.modes.sourceOnly || args.options?.modes.deferParity ||
+        args.options?.modes.liveReplay || args.options?.operator?.authMode === "interactive-novnc"))
+      throw new Error("Legacy runtime unavailable cannot be combined with legacy-dependent modes.");
+    const config = twinGenerationConfig(playbook, assets);
     const runDir = path.join(deps.runsRoot, args.runId);
     const source = path.join(runDir, "source");
     const evidence = path.join(runDir, "evidence");
     const targetRoot = path.join(runDir, "target");
+    let agent: Agent | undefined;
+    const getAgent = () => agent ??= deps.agentFor(config, runDir, assets, models);
+    const present = (side: "baseline" | "candidate") => {
+      const budget = config.presentationBudget;
+      if (budget && assets) return esb.step(`twin:architecture-presentation-${side}`,
+        () => presentArchitecture(runDir, side, budget, getAgent(), assets));
+    };
     const status = (state: string, extra: object = {}) => writeJson(path.join(runDir, "status.json"),
-      { runId: args.runId, state, at: new Date().toISOString(), ...extra, ...devLocalReceipt });
+      { runId: args.runId, state, at: new Date().toISOString(), ...extra, ...devLocalReceipt,
+        ...(unavailable && { legacyRuntimeUnavailable: unavailable }) });
     const generate = async () => {
       await esb.step("twin:prepare", async () => {
         const revision = configRevision(deps.repo);
@@ -125,15 +142,20 @@ export function registerTwinGeneration(esb: Esb, deps: {
         await status("generating");
         return { revision };
       });
-      if (args.options?.modes.salvageAndDomainGraph) await esb.step("twin:salvage-schema", async () => {
-        const schema = await extractLiquibase(path.join(source, project.sourceRoot), playbook.salvage.liquibase);
-        await writeJson(path.join(runDir, "liquibase.json"), schema);
-        const graph = buildSchemaGraph(schema);
-        await new PostgresGraph(defaultDatabaseUrl).save(args.runId, graph);
+      const salvaged = args.options?.modes.salvageAndDomainGraph === true;
+      const graphFile = path.join(runDir, "schema-graph.json");
+      if (salvaged) await esb.step("twin:salvage-schema", async () => {
+        const graph = await (deps.salvage ?? salvageTwinGraph)(playbook.salvage, source, project.sourceRoot, runDir);
+        await writeJson(graphFile, graph);
+        if (deps.saveGraph) await deps.saveGraph(args.runId, graph);
+        else await new PostgresGraph(defaultDatabaseUrl).save(args.runId, graph);
         return { tables: graph.nodes.length, relations: graph.links.length };
       });
+      await esb.step("twin:architecture-baseline", async () => writeArchitecture(runDir, source, {
+        side: "baseline", revision: project.source.commit, assets, graph: salvaged ? await readArchitectureGraph(graphFile) : undefined,
+      }));
       const slices = config.slices;
-      const agent = deps.agentFor(config, runDir, assets, models);
+      const agent = getAgent();
       for (const output of slices ? config.outputs : [undefined]) {
         const label = output ? `generate-${output}` : "generate";
         await esb.step(`twin:${label}`, async () => {
@@ -151,7 +173,7 @@ export function registerTwinGeneration(esb: Esb, deps: {
           }
         });
       }
-      return esb.step("twin:record-candidate", async () => {
+      const commit = await esb.step("twin:record-candidate", async () => {
         const dirs = await readdir(targetRoot, { withFileTypes: true });
         if (dirs.length !== config.outputs.length || dirs.some(entry => !entry.isDirectory() || !config.outputs.includes(entry.name)))
           throw new Error("Generated checkout does not match the allowed output roots.");
@@ -163,6 +185,8 @@ export function registerTwinGeneration(esb: Esb, deps: {
         await recordTwinGeneration(runDir, args.runId, commit, args.options?.modes.salvageAndDomainGraph === true);
         return commit;
       });
+      await present("baseline");
+      return commit;
     };
     const previous = args.candidateRun;
     const commit = previous ? await esb.step("twin:restore-candidate", async () => {
@@ -181,9 +205,27 @@ export function registerTwinGeneration(esb: Esb, deps: {
     }) : await generate();
     const validationSource = previous ? path.join(deps.runsRoot, previous, "source") : source;
     const candidate: Candidate = { ...args, assets, runDir, targetRoot, sourceRoot: path.join(validationSource, project.sourceRoot), commit,
-      runtimeContract: project.runtimeContract };
-    const driver = project.deployment.driver ? deps.drivers?.get(project.deployment.driver) : deps.driver;
+      runtimeContract: project.runtimeContract,
+      ...(!unavailable && project.legacyAuth && project.oldApplicationUrl && {
+        legacyForm: { url: project.oldApplicationUrl, secretName: project.legacyAuth.secretName },
+      }) };
+    const blocked = unavailable ? { status: "blocked", reason: `legacy runtime unavailable (${unavailable})`, passed: false } : undefined;
+    const targetOnlyReceipt = (targetBrowser: string) => writeJson(path.join(runDir, "receipts", "target-only.json"), {
+      commit, targetBrowser, legacyBrowser: blocked, parity: blocked, promotion: blocked,
+      legacyReadiness: { skipped: true, reason: blocked?.reason }, legacyRoles: { skipped: true, reason: blocked?.reason },
+    });
+    if (blocked) await esb.step("twin:legacy-unavailable", async () => {
+      await writeJson(path.join(runDir, "parity.json"), { ...blocked, rounds: [[
+        { id: "legacy-browser", ...blocked }, { id: "legacy-vs-target", ...blocked },
+      ]] });
+      await targetOnlyReceipt("not-run");
+      return blocked;
+    });
     const compile = driver?.compile ?? deps.compile;
+    const recordArchitecture = () =>
+      esb.step("twin:architecture-candidate", () => writeArchitecture(runDir, targetRoot, {
+        side: "candidate", revision: commit, contract: project.runtimeContract,
+      }));
     if (compile) {
       const passed = await esb.step("twin:compile", async () => {
         await status("compiling", { commit, candidateRun: previous });
@@ -191,9 +233,12 @@ export function registerTwinGeneration(esb: Esb, deps: {
       });
       if (!passed) {
         await esb.step("twin:compile-failed", () => status("compile-failed", { commit, candidateRun: previous }));
+        await recordArchitecture();
         return { commit, promoted: false };
       }
     }
+    await recordArchitecture();
+    await present("candidate");
     if (project.runtimeContract && compile) {
       const contract = project.runtimeContract;
       const passed = await esb.step("twin:contract", async () => {
@@ -206,13 +251,23 @@ export function registerTwinGeneration(esb: Esb, deps: {
     }
     const ready = await esb.step("twin:fixture-preflight", async () => {
       const missing = project.deployment.fixtureRequirements.filter(key => !process.env[key]);
-      if (missing.length || !driver || !compile) {
+      if (missing.length || !driver || !compile || (unavailable && !driver.validateTarget)) {
         await status("blocked", { commit, candidateRun: previous, missing, driverConfigured: Boolean(driver) });
         return false;
       }
       return true;
     });
     if (!ready || !driver) return { commit, promoted: false };
+    const validateTarget = driver.validateTarget;
+    if (blocked && validateTarget) {
+      const verdict = await esb.step("twin:validate-target", () => validateTarget.call(driver, candidate));
+      await esb.step("twin:promotion-blocked", async () => {
+        await targetOnlyReceipt(verdict.browser ? "passed" : "failed");
+        await status(verdict.browser ? "candidate-only" : "target-validation-failed", { commit, reason: blocked.reason });
+        return blocked;
+      });
+      return { commit, promoted: false };
+    }
     const parity = await esb.step("twin:validate", async () => {
       const verdict = await driver.validate(candidate);
       const visualPassed = !args.options?.modes.sameLookAndFeel || verdict.lookAndFeel === true;
@@ -234,5 +289,5 @@ export function registerTwinGeneration(esb: Esb, deps: {
       await status("completed", { commit });
     });
     return { commit, promoted: true };
-  });
+  }));
 }

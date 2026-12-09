@@ -15,7 +15,7 @@ const flow = [
 ];
 
 const fallback = flow[0][4];
-const phaseLabel = { done: "Done", active: "Active", blocked: "Blocked", locked: "Locked", deferred: "Deferred" };
+const phaseLabel = { done: "Done", active: "Active", blocked: "Blocked", locked: "Locked", deferred: "Deferred", evidence: "Evidence" };
 const slug = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$/;
 
 /** Returns step Href. */
@@ -30,7 +30,7 @@ export function stepRoute(hash) {
 }
 
 /** Returns workspace Steps. */
-export function workspaceSteps(summary, operations = []) {
+export function workspaceSteps(summary, operations = [], architecture = []) {
   const enterprise = summary.steps.some(step => step.id === "inventory") &&
     summary.steps.some(step => step.id === "replay");
   const current = summary.currentStep;
@@ -46,9 +46,14 @@ export function workspaceSteps(summary, operations = []) {
     purpose: "Inspect the work and prerequisites for this workflow step." }));
   const sourceOnly = operations.some(step => step.name === "source-only:record" && step.finished && !step.failed) &&
     !operations.some(step => step.name === "deferred-parity:bind" && step.finished && !step.failed);
-  return steps.map(step => ({ ...step, phase: sourceOnly && ["signin", "replay", "parity"].includes(step.id) ? "deferred" :
+  const gated = steps.map(step => ({ ...step, phase: sourceOnly && ["signin", "replay", "parity"].includes(step.id) ? "deferred" :
     sourceOnly && step.id === "crawl" && summary.runStatus !== "waiting_operator_decisions" ? "deferred" : step.status === "passed" ? "done" :
     step.status === "failed" ? "blocked" : step.status === "pending" ? "locked" : "active" }));
+  const views = [["baseline", "Current architecture"], ["candidate", "Target architecture"]];
+  return [...gated, ...views.flatMap(([side, title]) => architecture.includes(`architecture-${side}.svg`) ? [{
+    id: `architecture-${side}`, source: "architecture", architectureSide: side, title, panels: ["architecture"],
+    icon: fallback, phase: "evidence", purpose: "View and download architecture evidence. This is not a verification gate.",
+  }] : [])];
 }
 
 /** Returns current Workspace Step. */

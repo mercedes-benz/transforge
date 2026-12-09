@@ -12,6 +12,7 @@ import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 import type { LockedNfrRules } from "./nfr-contract.ts";
 import { provisionGeneratedSeed, type TorqueContract } from "./nfr-seed.ts";
+import { aksNfrCluster, provisionAksSeed } from "./nfr-twins-aks.ts";
 
 const exec = promisify(execFile);
 async function verifyPdfEndpoint(endpoint: string) {
@@ -97,8 +98,11 @@ export async function verifyLocalTwinImages(images: NodeJS.ProcessEnv, inspect =
 /** Returns provision Nfr Twins. */
 export async function provisionNfrTwins(runId: string, rules: LockedNfrRules, env = process.env,
   fixtures?: { runDir: string; torque?: TorqueContract }) {
+  const aks = aksNfrCluster(runId, env);
+  if (aks && composeSelection(rules).some(module => isComposeModule(module) && module !== "generated-seed-db"))
+    throw new Error("A selected NFR twin has no AKS provisioning adapter.");
   const selected = planNfrTwins(rules, env);
-  await verifyLocalTwinImages(selected.images);
+  if (!aks) await verifyLocalTwinImages(selected.images);
   const project = projectName(runId);
   const endpoints: { module: string; address: string }[] = [];
   if (selected.keycloak) endpoints.push({ module: "twin-iam-keycloak", address: await keycloakReady(env) });
@@ -111,6 +115,7 @@ export async function provisionNfrTwins(runId: string, rules: LockedNfrRules, en
     endpoints.push({ module: "virtual-clock", address: file });
   }
   if (!selected.modules.length) return endpoints;
+  if (aks) return [...endpoints, await provisionAksSeed(aks, selected.images.TF4_NFR_SEED_IMAGE, fixtures?.torque)];
   const credentials = { TF4_NFR_SFTP_USERS: `tf4-fixture:${randomBytes(24).toString("hex")}:::upload`,
     TF4_NFR_SEED_PASSWORD: randomBytes(24).toString("hex") };
   try {
@@ -159,8 +164,14 @@ export async function provisionNfrTwins(runId: string, rules: LockedNfrRules, en
 }
 
 /** Stop Nfr Twins. */
-export async function stopNfrTwins(runId: string, rules: LockedNfrRules) {
+export async function stopNfrTwins(runId: string, rules: LockedNfrRules, env = process.env) {
   if (!composeSelection(rules).some(isComposeModule)) return;
+  const aks = aksNfrCluster(runId, env);
+  if (aks) {
+    if (composeSelection(rules).includes("generated-seed-db"))
+      await aks.close().catch(() => { throw new Error("AKS NFR twin namespace cleanup did not complete."); });
+    return;
+  }
   try { await compose(projectName(runId), ["down", "--volumes"]); }
   catch { throw new Error("NFR twin cleanup did not complete."); }
 }

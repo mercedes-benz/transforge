@@ -70,6 +70,7 @@ nav button { text-align: left; overflow-wrap: anywhere; }
 #notice { margin-top: 12px; }
 #notice:empty { display: none; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin: 12px 0; box-shadow: var(--shadow); overflow: auto; }
+.architecture-preview { display: block; width: 100%; max-width: 1336px; height: auto; margin-block: 8px; }
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
 .summary div { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .summary strong { display: block; font-size: 18px; overflow-wrap: anywhere; }

@@ -10,10 +10,11 @@ import { z } from "zod";
 import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
 import { agentDefinitions } from "../agents/assets.ts";
 import { aksAgentImage, localAgentContext } from "../agents/crossplane.ts";
-import { loadTwinProject, twinProjectSchema } from "../engine/twin-generation.ts";
-import { models, newRunOptions, projectLaunch } from "../engine/run-options.ts";
+import { loadTwinProject, twinProjectSchema, type TwinCandidateDriver } from "../engine/twin-generation.ts";
+import { models, twinRunOptions, projectLaunch } from "../engine/run-options.ts";
 import { loadPlaybook } from "../playbook/schema.ts";
 import { resolveProject } from "../project/resolve.ts";
+import { approvedForm, legacyAuth, sessionReadySelector } from "../project/legacy-auth.ts";
 import { loadProject, projectSchema } from "../project/schema.ts";
 import { containedFile } from "./artifacts.ts";
 import { recordProjectLaunch } from "./project-receipts.ts";
@@ -28,10 +29,11 @@ const exec = promisify(execFile);
 export const createProject = z.strictObject({
   kind, name: slug, definition: z.string().min(1).max(16000), source: z.string().min(1).max(500),
   oldApplicationUrl: z.string().max(500),
+  legacyAuth: legacyAuth.optional(), sessionReadySelector: sessionReadySelector.optional(),
   target: z.string().min(1).max(500).optional(), launch: projectLaunch.optional(),
 });
 /** Launch Project. */
-export const launchProject = newRunOptions.extend({ project: slug, playbook: fileId });
+export const launchProject = twinRunOptions.extend({ project: slug, playbook: fileId });
 
 type Environment = Record<string, string | undefined>;
 const hosts = (value?: string) => new Set((value ?? "").split(",").map(host => host.trim().toLowerCase()).filter(Boolean));
@@ -69,7 +71,8 @@ export function permittedTarget(input: string, env: Environment) {
 }
 
 /** Save Project. */
-export async function saveProject(repo: string, input: z.infer<typeof createProject>, env: Environment, record = recordProjectLaunch) {
+export async function saveProject(repo: string, input: z.infer<typeof createProject>, env: Environment, record = recordProjectLaunch,
+  drivers?: ReadonlyMap<string, TwinCandidateDriver>) {
   const [source, oldApplicationUrl] = await Promise.all([permittedSource(repo, input.source, input.kind, env),
     permittedBaseline(input.oldApplicationUrl, env)]);
   if (!source || !oldApplicationUrl) return;
@@ -80,11 +83,15 @@ export async function saveProject(repo: string, input: z.infer<typeof createProj
   try { raw = parse(input.definition, { maxAliasCount: 0 }); } catch { return; }
   const supplied = z.object({ source: z.object({ commit: z.string() }) }).passthrough().safeParse(raw);
   if (!supplied.success || "assetPolicyApproval" in supplied.data || "legacyDecisions" in supplied.data) return;
-  const candidate = { ...supplied.data, name: input.name, source: { repo: source, commit: supplied.data.source.commit }, oldApplicationUrl };
-  const newProject = input.kind === "twin" ? twinProjectSchema.safeParse(candidate) :
-    projectSchema.safeParse({ ...candidate, launch: input.launch,
+  const candidate = { ...supplied.data, name: input.name, source: { repo: source, commit: supplied.data.source.commit }, oldApplicationUrl,
+    ...(input.legacyAuth && { legacyAuth: input.legacyAuth }),
+    ...(input.sessionReadySelector && { sessionReadySelector: input.sessionReadySelector }) };
+  const twin = input.kind === "twin" ? twinProjectSchema.safeParse(candidate) : undefined;
+  const newProject = twin ?? projectSchema.safeParse({ ...candidate, launch: input.launch,
       target: { repo: target || path.join(repo, "runs", "project-targets", `${input.name}.git`), branch: "main" } });
   if (!newProject.success) return;
+  if (twin?.success && twin.data.legacyAuth &&
+      (!drivers?.get(twin.data.deployment.driver ?? "")?.formAuth || !approvedForm(twin.data, env))) return;
   if (input.launch) {
     const book = await loadLaunchPlaybook(repo, input.launch.playbook);
     const project = projectSchema.safeParse(newProject.data);
@@ -130,7 +137,8 @@ export async function loadLaunchPlaybook(repo: string, id: string) {
   const conversion = await loadPlaybook(file).catch(() => undefined);
   if (conversion) return { id, title: conversion.title, kind: "conversion" as const, file, conversion };
   const twin = await loadTwinPlaybook(file).catch(() => undefined);
-  if (twin?.generation) return { id, title: twin.title, kind: "twin" as const, file };
+  if (twin?.generation) return { id, title: twin.title, kind: "twin" as const, file,
+    allowUnavailableLegacyRuntime: twin.allowUnavailableLegacyRuntime };
 }
 
 /** Returns matching Launch. */
@@ -141,6 +149,9 @@ export async function matchingLaunch(repo: string, projectId: string, playbookId
     try { resolveProject(project, book.conversion); } catch { return; }
   }
   return { kind: project.kind, project: project.file, playbook: book.file,
+    legacyAuth: project.legacyAuth, oldApplicationUrl: project.oldApplicationUrl,
+    formDriver: project.kind === "twin" ? project.deployment.driver : undefined, name: project.name,
+    allowUnavailableLegacyRuntime: book.kind === "twin" && book.allowUnavailableLegacyRuntime,
     ...(project.kind === "conversion" ? { target: project.target.repo, sessionReadySelector: project.sessionReadySelector,
       sourceOnly: Boolean(project.sourceOnly && book.kind === "conversion" && book.conversion.tracks && book.conversion.spec?.nfrSchema) } : {}) };
 }
@@ -187,8 +198,9 @@ async function ids(dir: string) {
 
 /** Uses deployment-provisioned digests on AKS, where the agents pool may be at zero nodes. */
 export function launchImageConfigured(image: string, env: Environment) {
-  return env.TF4_AGENT_WORKSPACE === "ephemeral" && env.TF4_AGENT_COMPOSITION ?
-    Promise.resolve(Boolean(aksAgentImage(image, env))) : runtimeImageReady(image);
+  const configured = env.TF4_AGENT_WORKSPACE === "ephemeral" && env.TF4_AGENT_COMPOSITION;
+  return configured || env.TF4_CONSOLE_QUEUE_ONLY === "1" ?
+    Promise.resolve(Boolean(configured && aksAgentImage(image, env))) : runtimeImageReady(image);
 }
 
 /** Returns onboarding Catalog. */
@@ -203,12 +215,14 @@ export async function onboardingCatalog(repo: string, env: Environment = {}, rea
   return {
     projects: projects.map(project => ({
       id: project.id, name: project.name, kind: project.kind, source: project.source.repo, oldApplicationUrl: project.oldApplicationUrl,
+      legacyAuth: project.legacyAuth?.type,
       ...(project.kind === "conversion" ? { launch: project.launch, legacyInventory: Boolean(project.legacyInventory),
         sourceOnly: Boolean(project.sourceOnly),
         target: project.target.repo.startsWith("https://") ? project.target.repo : undefined } : {}),
       baseline: project.oldApplicationUrl ? undefined : permittedBaseline(env[project.kind === "twin" ? "TF4_CONSOLE_TWIN_BASELINE" : "TF4_CONSOLE_CONVERSION_BASELINE"] ?? "", env),
     })),
-    playbooks: playbooks.map(({ id, title, kind }) => ({ id, title, kind })), models,
+    playbooks: playbooks.map(book => ({ id: book.id, title: book.title, kind: book.kind,
+      allowUnavailableLegacyRuntime: book.kind === "twin" && book.allowUnavailableLegacyRuntime })), models,
     liveReplay: replayConfiguration(env),
     computeProfiles: [{ id: "dev-local", enabled: true }, { id: "cloud-burst", enabled: false,
       reason: "Azure CLI sign-in does not configure workers. Waiting for a ready tf4-burst namespace and pullable images on AKS." }],

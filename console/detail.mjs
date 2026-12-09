@@ -160,6 +160,45 @@ export function runLogs({ workflow, turns }) {
   return logs;
 }
 
+/** Returns architecture evidence without embedding executable content. */
+export function architectureEvidence(data, sideOnly) {
+  if (!data.architecture?.length) return;
+  const { id } = data;
+  const diagrams = card("Architecture", el("p", "Static evidence from the recorded Git trees, not a live parity result.", "muted"));
+  for (const side of sideOnly ? [sideOnly] : ["baseline", "candidate"]) {
+    const svg = `architecture-${side}.svg`, drawio = `architecture-${side}.drawio`;
+    if (!data.architecture.includes(svg)) continue;
+    const label = side === "baseline" ? "Baseline" : "Candidate";
+    const preview = el("img", undefined, "architecture-preview");
+    preview.src = fileUrl(id, svg);
+    preview.alt = `${label} architecture overview`;
+    preview.loading = "lazy";
+    const link = el("a", "Download editable Draw.io");
+    link.href = fileUrl(id, drawio);
+    diagrams.append(el("h4", label), preview);
+    if (data.architecture.includes(drawio)) diagrams.append(link);
+    const presentation = `architecture-${side}-presentation.svg`;
+    if (data.architecture.includes(presentation)) {
+      const image = el("img", undefined, "architecture-preview");
+      image.src = fileUrl(id, presentation);
+      image.alt = `${label} presentation architecture diagram`;
+      image.loading = "lazy";
+      const download = el("a", "Download presentation SVG");
+      download.href = image.src;
+      download.download = presentation;
+      diagrams.append(image, download);
+    }
+  }
+  if (data.architecture.includes("architecture-model.json")) {
+    const model = el("a", "Download architecture model (JSON)");
+    model.href = fileUrl(id, "architecture-model.json");
+    const row = el("p");
+    row.append(model);
+    diagrams.append(row);
+  }
+  return diagrams;
+}
+
 /** Returns detail. */
 export function detail(data, selectedStep) {
   const { id, workflow, status, turns, metrics, images, checks, parity, authorization, coverage, colour, browser, builds } = data;
@@ -231,16 +270,21 @@ export function detail(data, selectedStep) {
   if (parity) {
     const last = parity.rounds.at(-1) ?? [];
     show("api", card("Twin checks", table(["Check", "Legacy HTTP", "Target HTTP", "Result"],
-      last.map(check => [check.id, check.legacyStatus, check.targetStatus, verdict(check.passed)]))));
+      last.map(check => [check.id, check.legacyStatus, check.targetStatus,
+        check.status === "blocked" ? `Blocked: ${check.reason}` : verdict(check.passed)]))));
     const changes = delta => delta && `+${delta.added} / ~${delta.changed} / −${delta.removed}`;
     if (last.some(check => check.legacy || check.target)) show("rows", card("Database diffs", table(["Check", "Legacy", "Target", "Result"],
       last.filter(check => check.legacy || check.target).map(check => [check.id, changes(check.legacy), changes(check.target), verdict(check.passed)]))));
   }
   if (authorization) show("roles", card("Role matrix", table(["Role", "Side", "Search", "Registration", "Vitals", "Result"],
     authorization.matrix.map(row => [row.role, row.side, row.search, row.registration, row.vitals, verdict(row.passed)]))));
-  if (browser) show("browser", card("Browser workflows", table(["Side", "Check", "Result"],
-    Object.entries(browser.results).flatMap(([side, results]) => results.map(result => [side, result.id, verdict(result.passed)])))));
+  if (browser || parity?.status === "blocked") show("browser", card("Browser workflows", table(["Side", "Check", "Result"], [
+    ...(parity?.status === "blocked" ? [["legacy", "legacy-browser",
+      `Blocked: ${parity.rounds.at(-1)?.find(check => check.id === "legacy-browser")?.reason}`]] : []),
+    ...Object.entries(browser?.results ?? {}).flatMap(([side, results]) => results.map(result => [side, result.id, verdict(result.passed)])),
+  ])));
   if (images.length) show("images", gallery(id, images, data.twins ?? []));
+  if (!selectedStep?.architectureSide && data.architecture?.length) show("docs", architectureEvidence(data));
   show("docs", docs(id, data.docs, data.links));
   return nodes;
 }

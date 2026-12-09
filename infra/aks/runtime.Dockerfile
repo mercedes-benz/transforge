@@ -20,7 +20,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 
 FROM debian:13.8-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends ca-certificates git libstdc++6 \
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends ca-certificates git libstdc++6 openjdk-21-jdk-headless \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
 COPY --from=kubectl /out/kubectl /usr/local/bin/kubectl
@@ -39,4 +40,5 @@ COPY prompts ./prompts
 COPY skills ./skills
 RUN chmod -R a+rX /app
 USER 1000:1000
+RUN printf '%s\n' 'class Smoke {}' | base64 | java --source 17 src/checks/java/SensitiveLogging.java
 ENTRYPOINT ["node", "--import", "tsx"]

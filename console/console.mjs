@@ -4,10 +4,10 @@
 import { el } from "./detail.mjs";
 import { launcher } from "./onboarding.mjs";
 import { telemetryHeader } from "./operator.mjs";
+import { setupReadiness } from "./readiness.mjs";
 import { currentWorkspaceStep, stepHeading, stepRoute, workspaceRail, workspaceSteps } from "./workspace-steps.mjs";
 import { workspaceContent, workspaceInspector, workspaceTakeoverControl } from "./workspace-view.mjs";
 import { signInVerified, updateSignInVerdict } from "./vnc.mjs";
-
 const doc = globalThis.document;
 const list = doc.querySelector("#runs");
 const filter = doc.querySelector("#filter");
@@ -52,7 +52,6 @@ function message(text, failed = false) {
   notice.textContent = text;
   notice.classList.toggle("notice-error", failed);
 }
-
 function renderList() {
   const project = projectPicker.value;
   const projects = [...new Set(runs.flatMap(run => run.project ?? []))].sort();
@@ -83,7 +82,7 @@ function renderStep(force) {
   const summary = activeSummary;
   runTitle.textContent = summary.id;
   workflowKind.textContent = [summary.workflow, summary.playbookId].filter(Boolean).join(" · ") || "Recorded evidence";
-  const steps = workspaceSteps(summary, evidence.workflow?.steps);
+  const steps = workspaceSteps(summary, evidence.workflow?.steps, evidence.architecture);
   const current = currentWorkspaceStep(steps, summary);
   const step = steps.find(item => item.id === selectedStep) ??
     steps.find(item => item.source === selectedStep && item.id === current?.id) ??
@@ -105,13 +104,12 @@ function renderStep(force) {
   }
   const key = JSON.stringify([summary.id, summary.stateVersion, summary.availableActions, summary.workspaceTakeoverAvailable,
     summary.workspaceTakeoverWarning, summary.workspaceTakeoverDenial, summary.workspaceEditor, summary.vncAvailable,
-    summary.vncRecovering, Boolean(summary.legacySignIn?.probe), summary.parityEngines, step?.id]);
+    summary.vncRecovering, Boolean(summary.legacySignIn?.probe), summary.parityEngines, summary.failureMessage, evidence.architecture, step?.id]);
   updateSignInVerdict(target.dataset.run === summary.id && target.querySelector(".signin-verdict"), summary.legacySignIn,
     signInVerified(summary));
-  if (!force && (key === lastPanel || (step?.id !== "signin" && summary.runStatus !== "ready" && summary.id === target.dataset.run &&
-    step?.id === target.dataset.step &&
-    target.dataset.workspaceEditor === (summary.workspaceEditor?.state ?? "") && target.dataset.vncRecovering === String(Boolean(summary.vncRecovering)) &&
-    (target.contains(doc.activeElement) || target.querySelector("details[open]") ||
+  if (!force && (key === lastPanel || (!summary.failureMessage && step?.id !== "signin" && summary.runStatus !== "ready" && summary.id === target.dataset.run &&
+    step?.id === target.dataset.step && target.dataset.workspaceEditor === (summary.workspaceEditor?.state ?? "") &&
+    target.dataset.vncRecovering === String(Boolean(summary.vncRecovering)) && (target.contains(doc.activeElement) || target.querySelector("details[open]") ||
       inspector.contains(doc.activeElement) || inspector.querySelector(".vnc-panel[open]"))))) return;
   target.dataset.run = summary.id;
   target.dataset.step = step?.id ?? "";
@@ -153,6 +151,8 @@ function renderStep(force) {
   const heading = step && stepHeading(step, steps.indexOf(step), steps.length);
   const progress = feedback && step && el("section", undefined, "run-progress");
   if (progress) feedback.renderRunProgress(progress, summary, steps, step);
+  const failure = summary.failureMessage && el("p", summary.failureMessage);
+  if (failure) failure.setAttribute("role", "alert");
   const takeover = workspaceTakeoverControl(summary, async requestId => {
     try {
       await api(requestId ? `${root}/workspace-takeover-checkpoint` : `${root}/workspace-takeover`, requestId ? { requestId } : {});
@@ -166,7 +166,7 @@ function renderStep(force) {
       if (summary.id === selected) await saved();
     } catch (error) { if (summary.id === selected) message(error.message, true); }
   });
-  target.replaceChildren(...[heading, progress, takeover, content].filter(Boolean));
+  target.replaceChildren(...[heading, failure, progress, takeover, content].filter(Boolean));
   const open = new Set([...inspector.querySelectorAll("details[open]")].map(item => item.className));
   inspector.replaceChildren(...workspaceInspector(summary, evidence, step, session, act, open));
 }
@@ -187,7 +187,6 @@ async function renderDetail(force) {
     telemetry.replaceChildren(telemetryHeader(summary.telemetry, summary.runStatus, data.turns, expanded, summary.egressIsolation));
   renderStep(force);
 }
-
 function setRunRoute(id) {
   selectedStep = null;
   const url = new globalThis.URL(globalThis.location.href);
@@ -282,6 +281,7 @@ async function connect() {
   });
   doc.querySelector("#login").hidden = true;
   doc.querySelector("#workspace").hidden = false;
+  if (session.user.role === "admin") setupReadiness(doc, api, () => projectPicker.value);
   launcher({ api, session, async started(id, error) {
     if (error) return message(error.message, true);
     message("Run started.");

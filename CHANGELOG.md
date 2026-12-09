@@ -13,6 +13,7 @@ Notable changes are documented here, following [Keep a Changelog](https://keepac
 - Per-run POSIX AgentRun workspaces with run-scoped artifact transfer.
 - External project definitions and a history-free, reference-checked publication export.
 - Optional AKS verifier that publishes candidate images by registry digest.
+- Twin Current and Target architecture diagrams with editable Draw.io, local SVG previews, and opt-in presentation diagrams from verified model selections.
 
 ### Changed
 

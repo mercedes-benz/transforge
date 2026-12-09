@@ -4,7 +4,7 @@ SPDX-License-Identifier: EPL-2.0
 --}}
 Implement only the assigned vertical slice in /work/input/contract/units.json, in its listed dependency order.
 Use its frozen units, entry-point contracts, source citations, locked NFR rules and project architecture. A unit can span numbered packets across slices; implement only the cited portion and preserve prior work.
-Use the packet's structured evidence where provided, including Torque column types, primary keys and foreign keys. Table column arrays follow columnFields; a numeric source is a line in the table's source file. Do not infer missing schema from a relation name.
+Use the packet's structured evidence where provided, including Torque column types, primary keys and foreign keys. Table column arrays follow columnFields; a numeric source is a line in the table's source file. When columnRange is present, these are only columns first through last of total; add them without removing columns from prior packets. Do not infer missing schema from a relation name.
 Dependencies precede their consumers. Reuse dependency implementations already in this slice or the candidate instead of recreating them.
 Source packets establish a screen's source-backed behavior. Wiring packets add only their listed API edges to that screen; an empty API list in a source packet does not mean there are no edges.
 Inspect only candidate files directly relevant to this slice. Do not enumerate the repository or run dependency installs, builds or broad checks; TransForge verifies the assembled candidate independently. Keep tool output short and stop when the slice is implemented.

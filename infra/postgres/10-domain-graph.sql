@@ -5,21 +5,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS age;
-LOAD 'age';
-SET LOCAL search_path = ag_catalog, public;
-SELECT create_graph('tf4_domain_graph')
-WHERE NOT EXISTS (SELECT 1 FROM ag_graph WHERE name = 'tf4_domain_graph');
-SELECT create_vlabel('tf4_domain_graph', 'DomainVertex')
-WHERE NOT EXISTS (
-  SELECT 1 FROM ag_label l JOIN ag_graph g ON g.graphid = l.graph
-  WHERE g.name = 'tf4_domain_graph' AND l.name = 'DomainVertex'
-);
-SELECT create_elabel('tf4_domain_graph', edge.label::cstring)
-FROM (VALUES ('CALLS'), ('READS_TABLE'), ('MUTATES_STATE'), ('PROTECTED_BY_ROLE'), ('RELATES_TO')) edge(label)
-WHERE NOT EXISTS (
-  SELECT 1 FROM ag_label l JOIN ag_graph g ON g.graphid = l.graph
-  WHERE g.name = 'tf4_domain_graph' AND l.name = edge.label::name
-);
 CREATE TABLE IF NOT EXISTS public.tf4_domain_graphs (
   run_id text PRIMARY KEY,
   snapshot jsonb NOT NULL

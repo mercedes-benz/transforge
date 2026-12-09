@@ -1,7 +1,7 @@
 // Implements workspace view.
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
-import { card, el, runLogs } from "./detail.mjs";
+import { architectureEvidence, card, el, runLogs } from "./detail.mjs";
 import { nfrContractPanel } from "./nfr-contract.mjs";
 import { operatorDecisionsPanel } from "./operator-decisions.mjs";
 import { mutationApprovalPanel } from "./mutation-approval.mjs";
@@ -58,6 +58,7 @@ export function workspaceTakeoverControl(summary, start, edit) {
 
 /** Returns workspace Content. */
 export function workspaceContent({ step, current, summary, evidence, session, api, saved, approve, act }) {
+  if (step?.architectureSide) return architectureEvidence(evidence, step.architectureSide);
   const actions = summary.availableActions ?? [];
   const isCurrent = !step || step.id === current?.id;
   const action = (!step || step.source === "promote") && actions.includes("promote") ? "promote" :

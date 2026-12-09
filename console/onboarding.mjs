@@ -20,11 +20,31 @@ export function launcher({ api, session, started }) {
   const replayNotice = doc.querySelector("#live-replay-notice");
   const sourceOnlySetting = doc.querySelector("#source-only-setting");
   const deferParitySetting = doc.querySelector("#defer-parity-setting");
+  const unavailableSetting = doc.querySelector("#legacy-unavailable-setting");
+  const unavailableReason = doc.querySelector("#legacy-unavailable-reason");
   const loadLegacyDecisions = legacyDecisionFields(form, api, session);
   let catalog;
   let lastProject;
   let replayPreference = false;
   const creating = () => input("project").value === "__new__";
+  const updateUnavailable = () => {
+    unavailableSetting.hidden = creating() || !catalog.playbooks.some(book => book.id === input("playbook").value && book.allowUnavailableLegacyRuntime);
+    if (unavailableSetting.hidden) input("legacyUnavailable").checked = false;
+    unavailableReason.hidden = !input("legacyUnavailable").checked;
+    input("legacyUnavailableReason").required = !unavailableReason.hidden;
+    input("oldApplicationUrl").required = unavailableReason.hidden;
+  };
+  const updateLegacyAuth = project => {
+    const type = creating() ? input("legacyAuth").value : project?.legacyAuth;
+    for (const [profile, field, name] of [["form", "#form-auth-field", "formSecretName"], ["sso", "#sso-auth-field", "sessionReadySelector"]]) {
+      const active = creating() && type === profile;
+      doc.querySelector(field).hidden = !active;
+      input(name).required = active;
+    }
+    input("authMode").disabled = type === "sso";
+    if (type === "sso") input("authMode").value = "interactive-novnc";
+    input("oldApplicationUrl").readOnly = !creating() && Boolean(type);
+  };
   const updateReplay = () => {
     deferParitySetting.hidden = sourceOnlySetting.hidden || !input("sourceOnly").checked;
     if (deferParitySetting.hidden) input("deferParity").checked = false;
@@ -82,6 +102,17 @@ export function launcher({ api, session, started }) {
     } else for (const key of ["authMode", "sessionTimeoutPattern", "keepaliveMinutes", "computeProfile", "embeddingModel"]) {
       input(key).value = { authMode: "none", sessionTimeoutPattern: "", keepaliveMinutes: 4, computeProfile: "dev-local", embeddingModel: "text-embedding-3-large" }[key];
     }
+    if (creating()) {
+      input("legacyAuth").options[1].disabled = kind !== "conversion";
+      input("legacyAuth").options[2].disabled = kind !== "twin";
+      if (input("legacyAuth").selectedOptions[0]?.disabled) input("legacyAuth").value = "";
+    }
+    updateLegacyAuth(project);
+    if (projectChanged) {
+      input("legacyUnavailable").checked = false;
+      input("legacyUnavailableReason").value = "";
+    }
+    updateUnavailable();
     updateReplay();
     start.disabled = !input("playbook").value || !input("agentId").value;
   };
@@ -111,6 +142,12 @@ export function launcher({ api, session, started }) {
   doc.querySelector("#close-launcher").addEventListener("click", () => dialog.close());
   input("project").addEventListener("change", update);
   input("kind").addEventListener("change", update);
+  input("playbook").addEventListener("change", updateUnavailable);
+  input("legacyUnavailable").addEventListener("change", updateUnavailable);
+  input("legacyAuth").addEventListener("change", () => {
+    if (input("legacyAuth").value !== "sso") input("authMode").value = "none";
+    updateLegacyAuth();
+  });
   input("strictTwinParity").addEventListener("change", updateReplay);
   input("sourceOnly").addEventListener("change", updateReplay);
   input("liveReplay").addEventListener("change", () => { replayPreference = input("liveReplay").checked; });
@@ -124,6 +161,7 @@ export function launcher({ api, session, started }) {
       const playbook = input("playbook").value;
       const kind = catalog.projects.find(item => item.id === project)?.kind ?? input("kind").value;
       const modes = Object.fromEntries(modeKeys.map(key => [key, input(key).checked]));
+      if (!unavailableReason.hidden) modes.legacyRuntimeUnavailable = input("legacyUnavailableReason").value.trim();
       if (!sourceOnlySetting.hidden && input("sourceOnly").checked) modes.sourceOnly = true;
       if (!deferParitySetting.hidden && input("deferParity").checked) modes.deferParity = true;
       if (!replaySetting.hidden) modes.liveReplay = input("liveReplay").checked;
@@ -132,15 +170,21 @@ export function launcher({ api, session, started }) {
       const selection = { playbook, agentId: input("agentId").value, primary: input("primary").value, secondary: input("secondary").value, modes, operator };
       if (creating()) {
         const target = operator ? input("target").value || undefined : undefined;
+        const auth = input("legacyAuth").value;
+        const legacyAuth = auth === "sso" ? { type: auth } :
+          auth === "form" ? { type: auth, secretName: input("formSecretName").value } : undefined;
         ({ id: project } = await api("/api/projects", { name: input("name").value, kind,
-          definition: input("definition").value, source: input("source").value, oldApplicationUrl, target, launch: operator ? selection : undefined }));
-        catalog.projects.push({ id: project, name: project, kind, source: input("source").value, oldApplicationUrl, target, launch: operator ? selection : undefined });
+          definition: input("definition").value, source: input("source").value, oldApplicationUrl, target, legacyAuth,
+          sessionReadySelector: auth === "sso" ? input("sessionReadySelector").value : undefined, launch: operator ? selection : undefined }));
+        catalog.projects.push({ id: project, name: project, kind, source: input("source").value, oldApplicationUrl, target,
+          legacyAuth: legacyAuth?.type, launch: operator ? selection : undefined });
         input("project").add(option(project, project));
         input("project").value = project;
         update();
         start.disabled = true;
       }
-      const { id } = await api("/api/runs", { project, oldApplicationUrl, ...selection });
+      const { id } = await api("/api/runs", { project,
+        oldApplicationUrl: modes.legacyRuntimeUnavailable ? undefined : oldApplicationUrl, ...selection });
       dialog.close();
       await started(id);
     } catch (error) { notice.textContent = error.message; }

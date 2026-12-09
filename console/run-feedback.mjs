@@ -19,6 +19,13 @@ const gates = {
 
 /** Run Notice. */
 export function runNotice(summary, current) {
+  if (summary.waiting) {
+    const { position, active, reason } = summary.waiting;
+    const message = reason === "capacity" ? `Waiting for ${active} other ${active === 1 ? "project" : "projects"} to finish` :
+      reason === "inventory" ? "Waiting for cluster capacity information" :
+      reason === "rollout" ? "Waiting for the worker rollout to finish" : "Waiting for an eligible worker or earlier launch";
+    return { event: `queued:${position}:${active}:${reason}`, title: `${message} · Queue position ${position}`, step: current };
+  }
   let event, notice;
   if (summary.legacySignIn?.probe?.reason === "page-timeout" && summary.runStatus === "waiting_auth") {
     event = "timeout";
@@ -135,9 +142,10 @@ function bar(label, value, total, text, status) {
 
 /** Render Run Progress. */
 export function renderRunProgress(node, summary, steps, step, now = Date.now()) {
+  steps = steps.filter(item => item.phase !== "evidence");
   const data = summary.progress ?? {};
   const detail = progressDetails(data, step.id);
-  const states = { done: "Complete", locked: "Not started", deferred: "Deferred" };
+  const states = { done: "Complete", locked: "Not started", deferred: "Deferred", evidence: "Not a gate" };
   const status = data.stopped ? "Stopped" : data.failed ? "Failed" : "";
   const stepStatus = states[step.phase] ?? (step.phase === "blocked" ? status || "Failed" : "");
   const terminal = data.finished ?? (status && data.updated);

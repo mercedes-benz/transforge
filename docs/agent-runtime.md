@@ -39,5 +39,21 @@ The Job: hostPath mounts (`input` read-only at `/work/input`, `workspace` and `o
 ## Images and runtimes
 `images/agent-codex` (pinned node digest, `@openai/codex` 0.156.1, git; writes a per-run `CODEX_HOME` config from `CODEX_BASE_URL`/`CODEX_MODEL`/`CODEX_API_KEY`; the container is the sandbox so codex runs with its own sandbox bypassed), `images/agent-fake` (deterministic; runs an optional `input/fake-script.mjs` for tests), and `images/agent-claude` (Claude Code 2.1.337). The Claude image takes `ANTHROPIC_API_KEY` and optional `CLAUDE_MODEL` from `tf4-claude`; it reads the versioned mounts and checks raw-token usage at turn completion. It remains disabled in the drawer without credentials. `images/agent-devin` is not available. The playbook's `agent.runtime` and `agent.images` map a runtime id to an image. Build and load with `images/build.sh codex fake claude`.
 
+For a Responses endpoint that requires a dated `api-version`, add
+`CODEX_API_VERSION` (`YYYY-MM-DD` or `YYYY-MM-DD-preview`) to the
+AgentRun model Secret, or omit the key if the endpoint does not require it.
+Codex appends this through the provider's `query_params` table. For a
+Codex-specific Responses base path, optionally set `CODEX_RESPONSES_BASE_URL`
+to the prefix before `/responses`; otherwise Codex uses `CODEX_BASE_URL`.
+The override leaves other runtimes' base URL unchanged. Azure OpenAI's
+`/openai/v1` route does not require a dated version; Azure Foundry's
+versioned project route uses `/api/projects/<project>/openai` as the base.
+
+For a Responses endpoint that rejects custom/freeform tools, set
+`CODEX_TOOL_MODE=function-only` in the AgentRun model Secret (`tf4-llm` by
+default). The selected model must exist in the pinned CLI's bundled catalog.
+This setting uses direct shell function tools rather than freeform Code Mode
+or `apply_patch`. Omit it to keep the CLI's stock tool configuration.
+
 ## Tests
 `npm test` runs unit tests. `TF4_KIND=1 npm test` runs the full salvage→gate→convert→validate loop with every turn executed by the fake image via Crossplane. `TF4_LIVE=1 npm test` adds a live codex-image smoke test (300k raw-token cap).

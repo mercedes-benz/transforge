@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import { devLocalReceipt } from "../engine/dev-local-receipt.ts";
+import { workerPreflightStep } from "../engine/run-setup.ts";
 import type { artifacts } from "./artifacts.ts";
 import type { ConsoleMetadata } from "./metadata.ts";
 import type { jobMetrics } from "./metrics.ts";
@@ -96,7 +97,9 @@ function engineEvidence(engine: Engine, id: string, data: Evidence, external?: E
       `${trimmed(row.id)}: legacy ${count(row.legacy)}, twin ${count(row.target)}`) };
   }
   if (evidence === "roles") return { result: report(successCount(data.authorization?.matrix ?? [])) };
-  if (evidence === "browser") return { result: report(successCount(Object.values(data.browser?.results ?? {}).flat())),
+  if (evidence === "browser") return { result: data.parity?.status === "blocked" ?
+    `Target browser: ${report(successCount(data.browser?.results.target ?? [])) ?? "not run"}; legacy browser blocked` :
+    report(successCount(Object.values(data.browser?.results ?? {}).flat())),
     image: data.twins[0]?.target, sourceRun: data.twins.length ? id : undefined };
   const api = last.filter(check => check.legacyStatus !== undefined || check.targetStatus !== undefined ||
     check.id.includes(engine.id));
@@ -135,10 +138,12 @@ export async function runSummary({ id, workflow, data, metadata, counts, sample,
   const used = Math.max(data.rawTokens, estimatedTakeoverTokens + [...tokenCounts.values()].reduce((sum, count) => sum + count, 0));
   const kindLocal = data.status?.cluster === devLocalReceipt.cluster ||
     workflow?.workflowName === "tf4.run" || workflow?.workflowName === "tf4.twin-generate";
+  const preflightFailed = workflow?.steps.some(step => step.name === workerPreflightStep && step.failed);
   return {
     id, workflow: workflow?.workflowName ?? metadata?.workflow ?? null, parentRun: workflow?.parentRun,
     ...(kindLocal ? devLocalReceipt : {}),
     runStatus: compactText((failureState(workflow?.state) ? workflow?.state : data.status?.state ?? workflow?.state) ?? "recorded evidence", 120),
+    ...(preflightFailed && { failureMessage: "Crossplane preflight failed on the AKS worker. Check worker access to the AgentRun API before retrying." }),
     stateVersion: stateVersion(id, workflow, data.status),
     ...stepProgress(metadata?.steps ?? [], workflow, data.status),
     parityEngines, previews: metadata?.previews ?? [],
@@ -162,6 +167,7 @@ export function serializeSummary(summary: Awaited<ReturnType<typeof runSummary>>
   workspaceTakeoverWarning?: { warning: string; reason?: string; approvalRequestId?: string };
   workspaceTakeoverDenial?: string;
   workspaceEditor?: { requestId: string; state: string };
+  waiting?: { position: number; active: number | null; reason: string };
 }) {
   const payload = JSON.stringify(summary);
   if (Buffer.byteLength(payload) <= limit) return payload;

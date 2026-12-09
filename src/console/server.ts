@@ -17,6 +17,7 @@ import { loadConsoleVerifier } from "./verifier-config.ts";
 import { consolePlaybooks } from "./metadata.ts";
 import { jobMetrics } from "./metrics.ts";
 import { projectRoutes } from "./project-routes.ts";
+import { readinessRoute } from "./readiness.ts";
 import { runActionRoute } from "./run-action-route.ts";
 import { runReviewRoutes } from "./run-review-routes.ts";
 import { body, send, sendFile } from "./server-http.ts";
@@ -47,7 +48,7 @@ export async function startConsole(env = process.env, listenPort?: number) {
   const delegation = localNfrDelegation(auth.mode, env.TF4_CONSOLE_NFR_DELEGATION);
   const port = listenPort ?? portSchema.parse(env.TF4_CONSOLE_PORT ?? "18306");
   const verifier = await loadConsoleVerifier(runs);
-  const runtime = runRuntime(repo, runs, twinDrivers, verifier);
+  const runtime = runRuntime(repo, runs, twinDrivers, verifier, env);
   const takeoverEnabled = env.TF4_WORKSPACE_TAKEOVER_FENCE === "1" && env.TF4_CONSOLE_WORKSPACE_TAKEOVER === "1";
   const editorOrigin = takeoverEnabled && auth.mode === "oidc" && env.TF4_CONSOLE_PUBLIC_URL
     ? new URL(env.TF4_CONSOLE_PUBLIC_URL).origin : undefined;
@@ -56,8 +57,9 @@ export async function startConsole(env = process.env, listenPort?: number) {
       ? { runs, origin: editorOrigin, image: env.TF4_WORKSPACE_EDITOR_IMAGE, consoleNamespace: env.TF4_CONSOLE_NAMESPACE }
       : undefined);
   const workspaceEditor = editorOrigin && takeover.lifecycle ? editorProxy(editorOrigin, takeover.editorTarget) : undefined;
-  const projects = { repo, runs, env, profiles, verifier, start: runtime.start };
-  const metrics = jobMetrics();
+  const projects = { repo, runs, env, profiles, verifier, start: runtime.start, drivers: twinDrivers };
+  const queueOnly = env.TF4_CONSOLE_QUEUE_ONLY === "1";
+  const metrics = jobMetrics(undefined, !queueOnly);
   let cached: { time: number; reports: ReturnType<typeof reportList> } | undefined;
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -77,6 +79,8 @@ export async function startConsole(env = process.env, listenPort?: number) {
         return await sendFile(res, path.join(repo, "console", asset[0]), asset[1]);
       if (!user) return send(res, 401, { error: "Sign in to access console data." });
       if (await workspaceEditor?.http(req, res)) return;
+      const readiness = await readinessRoute(url, req.method, user, repo, env);
+      if (readiness) return send(res, ...readiness);
       if (req.method === "GET" && /^\/novnc\/(core|vendor)\/[a-zA-Z0-9/_-]+(?:\.[a-zA-Z0-9_-]+)*\.js$/.test(url.pathname)) {
         const file = await containedFile(path.join(repo, "node_modules", "@novnc", "novnc"), url.pathname.slice("/novnc/".length));
         if (!file) return send(res, 404, { error: "Not found." });
@@ -86,8 +90,9 @@ export async function startConsole(env = process.env, listenPort?: number) {
       if (project) return send(res, ...project);
       if (url.pathname === "/api/runs" && req.method === "GET") {
         if (!cached || Date.now() - cached.time > 10_000) cached = { time: Date.now(), reports: reportList(runs) };
-        const [reports, active] = await Promise.all([cached.reports, workflows(repo)]);
+        const [reports, active, queued] = await Promise.all([cached.reports, workflows(repo), runtime.queued()?.catch(() => [])]);
         const listed = new Map(active.map(item => [item.id, { ...item, durable: true }]));
+        for (const item of queued ?? []) if (!listed.has(item.id)) listed.set(item.id, { ...item, durable: true });
         for (const report of reports) {
           const persisted = listed.get(report.id);
           listed.set(report.id, { ...report,
@@ -116,7 +121,8 @@ export async function startConsole(env = process.env, listenPort?: number) {
       const requested = action === "approve" && req.method === "POST" ? approval.safeParse(await body(req)) : undefined;
       if (requested && !requested.success) return send(res, 400, { error: "An approval reason is required." });
       const state = await timeline(repo, id);
-      if (!root && !state) return send(res, 404, { error: "Run not found." });
+      const waiting = !state ? await runtime.waiting(id) : undefined;
+      if (!root && !state && !waiting) return send(res, 404, { error: "Run not found." });
       if (requested?.success) {
         const status = root ? await runStatus(root) : undefined;
         const result = await approveVersionedRun(id, requested.data.stateVersion, state, status, version =>
@@ -127,8 +133,16 @@ export async function startConsole(env = process.env, listenPort?: number) {
       if (action === "file" && req.method === "GET") {
         const file = url.searchParams.get("name") ?? "";
         const doc = data.docs.includes(file);
-        const source = root && (doc || data.images.includes(file)) && await containedFile(root, file);
+        const architecture = data.architecture.some(item => item === file);
+        const source = root && (doc || architecture || data.images.includes(file)) && await containedFile(root, file);
         if (!source) return send(res, 404, { error: "Artifact not found." });
+        if (architecture) {
+          res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+          res.setHeader("X-Content-Type-Options", "nosniff");
+          if (!file.endsWith(".svg")) res.setHeader("Content-Disposition", `attachment; filename="${file}"`);
+          return await sendFile(res, source, file.endsWith(".svg") ? "image/svg+xml" :
+            file.endsWith(".json") ? "application/json" : "application/xml");
+        }
         return await sendFile(res, source, doc ? "text/plain; charset=utf-8" : "image/png");
       }
       const jobs = data.turns.flatMap(turn => turn.job ? [turn.job] : []);
@@ -157,7 +171,7 @@ export async function startConsole(env = process.env, listenPort?: number) {
           await vncDisplay(id).catch(() => undefined) : undefined;
         const workspaceTakeoverAvailable = await canStartTakeover(req, state, takeoverEnabled, auth);
         return res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" })
-          .end(serializeSummary({ ...summary, playbookId, availableActions, workspaceTakeoverAvailable,
+          .end(serializeSummary({ ...summary, ...(waiting && { runStatus: "queued", waiting }), playbookId, availableActions, workspaceTakeoverAvailable,
             workspaceTakeoverWarning: root && workspaceTakeoverAvailable ? await takeoverCaptureWarning(root) : undefined,
             workspaceEditor: root && workspaceTakeoverAvailable ? await takeover.lifecycle?.status(req, id, root) : undefined,
             workspaceTakeoverDenial: workspaceTakeoverAvailable ? await takeover.denial(id) : undefined,
@@ -192,7 +206,7 @@ export async function startConsole(env = process.env, listenPort?: number) {
     void takeover.reconcileEditors().catch(() => {}).finally(() => { reconciling = false; });
   }, 5000).unref() : undefined;
   server.on("close", () => { clearInterval(editorExpiry); stopVnc(); workspaceEditor?.close(); void Promise.allSettled([runtime.shutdown(), metrics.close()]); });
-  if (env.TF4_CONSOLE_RECOVER_WORKER === "1")
+  if (!queueOnly && env.TF4_CONSOLE_RECOVER_WORKER === "1")
     server.once("listening", () => {
       void runtime.launchWorker().then(() => console.log("Local DBOS worker ready."))
         .catch(() => console.error("Local DBOS worker could not start; check Crossplane and PostgreSQL."));

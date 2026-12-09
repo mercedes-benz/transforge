@@ -9,6 +9,7 @@ import { takeoverBudgetEstimate } from "../agents/agent.ts";
 import { readGenerationBudget } from "../engine/generation-budget.ts";
 import { dispatchRevisionFile, dispatchRevisionSummary } from "../engine/legacy-dispatch-revision.ts";
 import { revisionReceipt, revisionSummary } from "../engine/legacy-slice-revision.ts";
+import { architectureFiles } from "../engine/twin-architecture.ts";
 import { readRunProgress } from "./progress.ts";
 
 /** Run Id. */
@@ -33,7 +34,7 @@ const verdict = z.object({ passed: z.boolean(), perScenario: z.record(z.string()
 const deltaCount = z.union([z.number().int().nonnegative(), z.array(z.unknown()).transform(rows => rows.length)]);
 const delta = z.object({ added: deltaCount, removed: deltaCount, changed: deltaCount });
 const twin = z.object({ status: z.string(), rounds: z.array(z.array(z.object({
-  id: z.string(), passed: z.boolean(), bodyMatches: z.boolean().optional(),
+  id: z.string(), passed: z.boolean(), reason: z.string().optional(), status: z.literal("blocked").optional(), bodyMatches: z.boolean().optional(),
   ssim: z.number().optional(), dom: z.number().optional(), io: z.boolean().optional(),
   legacyStatus: z.number().optional(), targetStatus: z.number().optional(),
   legacy: delta.optional().catch(undefined), target: delta.optional().catch(undefined),
@@ -134,8 +135,10 @@ export async function artifacts(root: string, detail = true) {
   ]);
   const common = { status: recordedStatus, coverage: links?.coverage, parity, authorization: roles, colour, browser: browserChecks, builds, generationBudget,
     generationPlanRevision, dispatchRevision };
-  if (!detail) return { ...common, turns: [], docs: [] as string[], images: [] as string[], checks: [], twins: [], budgetStopped: false, rawTokens: 0, estimatedTakeoverTokens: 0 };
+  if (!detail) return { ...common, turns: [], docs: [] as string[], architecture: [] as (typeof architectureFiles)[number][], images: [] as string[], checks: [], twins: [], budgetStopped: false, rawTokens: 0, estimatedTakeoverTokens: 0 };
   const progress = readRunProgress(root, containedFile);
+  const architecture = (await Promise.all(architectureFiles.map(async file => await containedFile(root, file) ? file : undefined)))
+    .filter(file => file !== undefined);
   const turns = (await Promise.all((await names(root, "agent", true)).map(async id => {
     const dir = `agent/${id}`;
     const [record, spec, result, files, resource, finished] = await Promise.all([
@@ -154,10 +157,13 @@ export async function artifacts(root: string, detail = true) {
     json(root, "inventory-coverage-reviewed.json", inventoryCoverage)
       .then(reviewed => reviewed ?? json(root, "inventory-coverage.json", inventoryCoverage)),
   ]);
-  const budgets = await Promise.all(receipts.filter(file => file.endsWith(".json")).map(file => json(root, `receipts/${file}`, budgetReceipt)));
-  const budgetStopped = budgets.some(item => item?.stoppedForBudget) || turns.some(turn => turn.phase === "budget-exceeded");
-  const rawTokens = budgets.reduce((max, item) => Math.max(max, item?.runTotalRawTokens ?? 0), 0);
-  const estimatedTakeoverTokens = budgets.reduce((sum, item) => sum + (item?.takeoverEstimate?.rawTokens ?? 0), 0);
+  const presentation = /^(?:\d+-)?architecture-presentation-(?:baseline|candidate)(?:\.json)?$/;
+  const budgets = await Promise.all(receipts.filter(file => file.endsWith(".json")).map(async file =>
+    ({ file, receipt: await json(root, `receipts/${file}`, budgetReceipt) })));
+  const budgetStopped = budgets.some(({ file, receipt }) => !presentation.test(file) && receipt?.stoppedForBudget) ||
+    turns.some(turn => !presentation.test(turn.label) && turn.phase === "budget-exceeded");
+  const rawTokens = budgets.reduce((max, { receipt }) => Math.max(max, receipt?.runTotalRawTokens ?? 0), 0);
+  const estimatedTakeoverTokens = budgets.reduce((sum, { receipt }) => sum + (receipt?.takeoverEstimate?.rawTokens ?? 0), 0);
   const docs = docNames.filter(file => file.endsWith(".md")).map(file => `docs/${file}`);
   const legacy = turns.filter(turn => turn.label === "legacy").flatMap(turn => turn.images);
   const target = turns.filter(turn => turn.label === "target").flatMap(turn => turn.images);
@@ -166,7 +172,7 @@ export async function artifacts(root: string, detail = true) {
     const match = target.find(file => path.basename(file) === name);
     return match ? [{ name: path.basename(name, ".png"), reference, target: match }] : [];
   });
-  return { ...common, progress: await progress, docs, contract: contractGate, promotion: promoted, inventory, turns: turns.map(({ images: _images, result: _result, ...turn }) => turn),
+  return { ...common, progress: await progress, docs, architecture, contract: contractGate, promotion: promoted, inventory, turns: turns.map(({ images: _images, result: _result, ...turn }) => turn),
     images: [...(contactSheet ? ["contact-sheet.png"] : []), ...turns.flatMap(turn => turn.images)], twins, budgetStopped, rawTokens, estimatedTakeoverTokens,
     checks: turns.flatMap(turn => turn.result ? [{ label: turn.label, ...turn.result }] : []) };
 }

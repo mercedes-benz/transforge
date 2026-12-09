@@ -9,9 +9,9 @@ umask 077
 
 cd -- "$(dirname -- "$0")/../.."
 die() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { die 'Usage: infra/aks/deploy.sh check|deploy|migrate|database|secrets|identity|ingress|workspace-smoke|worker'; }
+usage() { die 'Usage: infra/aks/deploy.sh check|deploy|migrate|database|secrets|identity|ingress|workspace-smoke|worker|project-config'; }
 [[ $# == 1 ]] || usage
-case "$1" in check|deploy|migrate|database|secrets|identity|ingress|workspace-smoke|worker) ;; *) usage;; esac
+case "$1" in check|deploy|migrate|database|secrets|identity|ingress|workspace-smoke|worker|project-config) ;; *) usage;; esac
 command -v kubectl >/dev/null || die "kubectl is required."
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -165,7 +165,14 @@ case "$1" in
   worker)
     [[ ${TF4_ACK_RUNTIME_SECRETS:-} == transforge4 ]] || die "Set TF4_ACK_RUNTIME_SECRETS=transforge4."
     connect
+    source infra/aks/runtime-database.sh
     source infra/aks/worker-rollout.sh
     rollout_worker
+    ;;
+  project-config)
+    [[ ${TF4_ACK_RUNTIME_SECRETS:-} == transforge4 ]] || die "Set TF4_ACK_RUNTIME_SECRETS=transforge4."
+    connect
+    source infra/aks/worker-rollout.sh
+    rollout_project_config
     ;;
 esac

@@ -28,8 +28,16 @@ const generation = z.strictObject({
 /** Defines twin Playbook Schema. */
 export const twinPlaybookSchema = z.strictObject({
   id, title: z.string(),
-  salvage: z.strictObject({ liquibase: z.string().min(1) }),
+  salvage: z.strictObject({
+    liquibase: z.string().min(1).optional(),
+    job: z.strictObject({
+      image: z.string().regex(/^[a-z0-9][a-z0-9./:_-]+@sha256:[a-f0-9]{64}$/),
+      command: z.array(z.string().min(1).max(4000)).min(1).max(30),
+    }).optional(),
+  }).refine(salvage => Boolean(salvage.liquibase || salvage.job), "Configure a schema salvage tool."),
   generation: generation.optional(),
+  allowUnavailableLegacyRuntime: z.boolean().optional(),
+  presentationArchitecture: z.strictObject({ rawTokenBudget: z.number().int().min(1).max(50000) }).optional(),
   gate: z.array(z.strictObject({ id, tool: z.enum(["maven", "npm"]), directory: z.string().min(1) })).min(1),
   endpoints: pair(envName),
   iam: z.strictObject({ issuer: envName, clients: z.record(id, z.strictObject({ clientId: envName, secret: envName })) }),

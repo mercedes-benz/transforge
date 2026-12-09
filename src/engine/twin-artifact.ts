@@ -17,5 +17,5 @@ export async function artifactDigest(file: string) {
 /** Launch only the exact artifact; verify a private copy before executing it. */
 export const verifiedJarCommand = [
   "/bin/sh", "-ec",
-  'cp /workspace/candidate.jar /tmp/candidate.jar && printf "%s  %s\\n" "$TF4_ARTIFACT_DIGEST" /tmp/candidate.jar | sha256sum -c - && exec java -jar /tmp/candidate.jar',
+  'rm -f /tmp/candidate.jar && cp /workspace/candidate.jar /tmp/candidate.jar && printf "%s  %s\\n" "$TF4_ARTIFACT_DIGEST" /tmp/candidate.jar | sha256sum -c - && exec java -jar /tmp/candidate.jar',
 ];

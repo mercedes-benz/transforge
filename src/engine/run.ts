@@ -5,6 +5,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { recordRunAssets } from "../agents/asset-receipt.ts";
 import { activeAgent, readRunAssets, recordedPlaybook } from "../agents/assets.ts";
+import { admittedWorkflow } from "../agents/cluster-admission.ts";
 import { verifyLegacyArchitecture } from "../checks/legacy-architecture.ts";
 import { verifyLegacyDeployment } from "../checks/legacy-deployment.ts";
 import { selectLiveNfrPlan } from "../checks/live-nfr-plan.ts";
@@ -36,13 +37,12 @@ import type { LockedNfrRules } from "./nfr-contract.ts";
 import { provisionNfrTwins, stopNfrTwins } from "./nfr-twins.ts";
 import { configRevision } from "./provenance.ts";
 import { publishTarget, remoteTarget, retainCandidate } from "./publish-target.ts";
-import { prepare, runMode } from "./run-setup.ts";
+import { prepare, runMode, runWorkerPreflight } from "./run-setup.ts";
 import { models } from "./run-options.ts";
 import { salvageStage } from "./salvage-stage.ts";
 import { recordSourceOnly, sourceOnlyEvidence, sourceOnlyTopic, sourceOnlyWaiting } from "./source-only.ts";
 import { recordFixtureTables } from "./source-only-fixture-tables.ts";
 import type { RunArgs, RunDeps, SalvageSummary, Stage } from "./types.ts";
-/** Run Workflow Name. */
 export const runWorkflowName = "tf4.run";
 const approvalWaitSeconds = 3600;
 const maxApprovalWaits = 168;
@@ -51,9 +51,10 @@ let activeDeps: RunDeps | undefined;
 export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
   activeDeps = newDeps;
   const { withWriter: admit, withDispatch } = configuredWriterAdmission(), legacyUnit = registerLegacyUnitWorkflow(esb, () => activeDeps!.runsDir, admit);
-  return esb.register(runWorkflowName, async (input: RunArgs) => {
+  return esb.register(runWorkflowName, admittedWorkflow(async (input: RunArgs) => {
     const args = { ...input, runId: esb.workflowId?.() ?? input.runId };
     const deps = activeDeps!;
+    if (args.workerPreflight) await runWorkerPreflight(esb, deps.preflight);
     const repo = deps.repo ?? process.cwd();
     const assets = args.agentId ? await esb.step("assets:snapshot", () => admit(args.runId, "assets:snapshot", async () =>
       recordRunAssets(args.runId, await readRunAssets(repo, args.playbookFile, args.agentId!)))) : undefined;
@@ -74,8 +75,7 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
       await writeJson(path.join(runDir, "status.json"), { runId: args.runId, state, ...extra, ...devLocalReceipt, at: new Date().toISOString() });
       return state;
     });
-    const options = args.options;
-    const { interactive, remote, nfr, sourceOnly } = runMode(resolved, options);
+    const options = args.options, { interactive, remote, nfr, sourceOnly } = runMode(resolved, options);
     let session: string | undefined;
     let stopAlerts: (() => void) | undefined;
     let lockedNfr: LockedNfrRules | undefined;
@@ -295,5 +295,5 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
         await stage.run("nfr:stop-twins", () => stopNfrTwins(args.runId, rules));
       }
     }
-  });
+  }));
 }

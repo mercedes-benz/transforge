@@ -39,7 +39,7 @@
           <select id="active-run" aria-label="Switch recorded run"><option value="">No run selected</option></select>
         </div>
         <details id="telemetry"><summary id="telemetry-toggle">Telemetry</summary><div id="telemetry-content"></div></details>
-        <div class="session-bar"><span class="session-badge" id="session-badge"></span><button id="sign-out" type="button" hidden>Sign out</button></div>
+        <div class="session-bar"><button id="open-readiness" type="button" hidden>Setup &amp; Readiness</button><span class="session-badge" id="session-badge"></span><button id="sign-out" type="button" hidden>Sign out</button></div>
       </header>
       <section id="run-notifications" class="run-notifications" aria-label="Run notifications" hidden></section>
       <main class="workspace">
@@ -55,6 +55,16 @@
       </main>
     </div>
   </div>
+  <dialog class="launcher" id="readiness" aria-labelledby="readiness-title">
+    <form id="readiness-form">
+      <header><h2 id="readiness-title">Setup &amp; Readiness</h2><button type="button" id="close-readiness">Close</button></header>
+      <p class="muted">Check project settings and the latest verified worker results without changing the deployment.</p>
+      <label>Project ID<input name="project" required maxlength="40" pattern="[a-z][a-z0-9\-]{0,39}"></label>
+      <button type="submit">Check readiness</button>
+      <p id="readiness-status" role="status"></p>
+      <ul id="readiness-checks"></ul>
+    </form>
+  </dialog>
   <dialog class="launcher" id="launcher" aria-labelledby="launcher-title">
     <form id="launch-form">
       <header><div><p class="eyebrow">Workspace setup</p><h2 id="launcher-title">New Project / Run</h2></div>
@@ -65,6 +75,9 @@
       <div id="new-project-fields" hidden>
         <label>Project name<input name="name" pattern="[a-z][a-z0-9\-]{0,39}" maxlength="40" placeholder="my-project"></label>
         <label>Project kind<select name="kind"><option value="conversion">Conversion</option><option value="twin">Twin generation</option></select></label>
+        <label>Legacy authentication profile<select name="legacyAuth"><option value="">Use project defaults</option><option value="sso">SSO (interactive noVNC)</option><option value="form">Form (approved Kubernetes Secret)</option></select></label>
+        <label id="form-auth-field" hidden>Browser credential Secret name<input name="formSecretName" maxlength="253"></label>
+        <label id="sso-auth-field" hidden>Session-ready selector<input name="sessionReadySelector" maxlength="200"></label>
         <label>Project YAML definition<textarea name="definition" rows="5" maxlength="16000" placeholder="Include source.commit and salvage.sources. For interactive parity, also provide sessionReadySelector and reviewed parityReadOnlyPaths."></textarea></label>
       </div>
       <label>Playbook<select name="playbook" required></select></label>
@@ -106,6 +119,10 @@
         <label><input type="checkbox" name="sameLookAndFeel" checked>Same Look &amp; Feel (Visual &amp; UI Parity)</label>
         <label><input type="checkbox" name="salvageAndDomainGraph" checked>Run Salvage &amp; Domain Graph (AGE + pgvector)</label>
         <label><input type="checkbox" name="strictTwinParity" checked>Strict Twin Parity Gate</label>
+        <div id="legacy-unavailable-setting" hidden>
+          <label><input type="checkbox" name="legacyUnavailable">Legacy runtime unavailable (build and validate target; no promotion)</label>
+          <label id="legacy-unavailable-reason" hidden>Reason (do not enter credentials)<input name="legacyUnavailableReason" maxlength="240"></label>
+        </div>
         <label id="source-only-setting" hidden><input type="checkbox" name="sourceOnly">Source-only (parity deferred; unverified candidate branch only)</label>
         <label id="defer-parity-setting" hidden><input type="checkbox" name="deferParity">Convert now, parity later (keep candidate private in this run)</label>
         <div id="live-replay-setting" hidden>

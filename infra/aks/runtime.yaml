@@ -51,6 +51,7 @@ spec:
             - {name: AUTH_DEV_BYPASS, value: "false"}
             - {name: TF4_CONSOLE_HOST, value: "0.0.0.0"}
             - {name: TF4_CONSOLE_RECOVER_WORKER, value: "0"}
+            - {name: TF4_CONSOLE_QUEUE_ONLY, value: "1"}
             - {name: TF4_RUNTIME_DB_MIGRATIONS, value: "0"}
             - {name: TF4_CONSOLE_OIDC_REQUIRE_ENTITLEMENT, value: "true"}
             - {name: TF4_CONSOLE_OIDC_PROVIDER_LABEL, value: "Sign in with corporate SSO"}

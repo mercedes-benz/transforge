@@ -42,6 +42,24 @@ Pod Security and enforced signature verification.
   pods use the tokenless workload ServiceAccount; the worker alone has the
   scoped API permissions.
 
+Schema salvage uses the twin playbook's `salvage.job` declaration on Kubernetes:
+`image` is a digest-pinned toolchain, and `command` is its full argv (overriding
+the image entrypoint). Only operators should edit playbooks. Approve the exact
+signed image in the isolated worker's Job admission allowlist before enabling
+salvage for that playbook. The Job sees a copy of the pinned schema source under
+`/workspace/source` and must write `/workspace/schema-graph.json` with
+`nodes` (each with `id`, `kind`, `name`, optional `source`) and `links`
+(each with `from`, `to`, `label`). The worker validates this file, retains the
+parsed graph as run evidence, and removes the scratch workspace. Local
+execution continues to use the existing `salvage.liquibase` entry.
+
+The optional Liquibase toolchain recipe is `images/schema-salvage/Dockerfile`.
+For that image the argv is
+`["node", "--import", "/app/node_modules/tsx/dist/loader.mjs", "/app/images/schema-salvage/liquibase.mjs", "<entry>"]`,
+using an absolute loader path because the Job starts in `/workspace`.
+`<entry>` is relative to the copied schema source. Do not use an unsigned
+image or a tag as a placeholder for the approved digest.
+
 Compilation runs Maven and npm on disposable POSIX scratch and exports only
 the web build needed by packaging. Staging packages the checked-out commit,
 verifies the JAR digest at startup, and runs the same API, row, role and

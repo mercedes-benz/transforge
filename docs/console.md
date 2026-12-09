@@ -117,6 +117,37 @@ libraries and unclassified files remain blocking until explicitly decided.
 Library suggestions use the playbook's `<id>.libraries.yaml` mapping and
 the project's architecture contract.
 
+Twin run details show a static Architecture panel when diagrams are available.
+The baseline uses the pinned Git tree, asset receipt hashes, and any saved
+salvage graph. The candidate uses its generated commit and runtime contract.
+Download editable Draw.io files and the shared JSON inventory, or view the
+read-only SVG previews without an external viewer. These are static evidence,
+not proof that a build, contract check, or parity gate passed.
+
+**Current architecture** and **Target architecture** have independent evidence
+entries in the run workspace. For a presentation SVG, set
+`presentationArchitecture: { rawTokenBudget: 12000 }` in a twin playbook.
+Omit the setting to skip both turns. Preflight never dispatches them. Each
+optional Crossplane turn reads the recorded model and proposes only an ordered
+selection of component IDs and relation indexes. TF4 rejects unknown IDs,
+unknown relations, and missing endpoints, then renders the SVG itself. No
+agent-authored markup reaches the Console. If the turn fails or its proposal is
+invalid, the workflow records the skipped step and keeps the deterministic
+Draw.io and SVG artifacts. The presentation is not a parity result.
+
+To render locally from an existing checkout and salvage graph:
+
+```sh
+node --import tsx scripts/render-twin-architecture.ts \
+  --project projects/<project>.yaml --playbook playbooks/<playbook>.yaml \
+  --source <pinned-checkout> --graph <schema-graph.json> --out runs/<local-run>
+```
+
+Use actual paths in place of the placeholders. Replace `--graph` with
+`--salvage` to run the playbook's local Liquibase extraction on a clean pinned
+checkout. To also render an existing candidate, pass `--candidate` with its
+checkout and `--candidate-revision` with its full commit SHA.
+
 For interactive enterprise conversions, select **Live replay** in the run
 drawer. **Strict Twin Parity Gate** always selects it, including for existing
 strict runs without the newer option. Selection does not provision the
@@ -175,6 +206,22 @@ ports). Only list controlled origins intended for browser parity.
 For legacy entry points that require a query string, also list each exact HTTPS
 URL in `TF4_CONSOLE_LEGACY_URLS` (comma-separated). Never place credentials or
 session tokens in an entry URL.
+The optional **Legacy authentication profile** binds authentication to that
+exact URL. For conversion projects, **SSO** uses the existing **Legacy
+Sign-In** noVNC browser. Supply the session-ready selector and timeout marker;
+the operator signs in there, and intake takes no identity-provider credentials.
+Existing parity and read-only path requirements still apply.
+
+For Kubernetes twin projects, **Form** requires a registered driver with a
+reviewed login workflow. Enter only the name of a dedicated browser Secret
+that the operator has provisioned and allowed through admission. Configure
+`TF4_TWIN_FORM_BINDINGS` on the Console and worker as a JSON array of
+`{ "project": "...", "driver": "...", "url": "...", "secretName": "..." }`
+entries. The registered URL and reference must match the approval exactly.
+The browser Job reads the Secret; intake, the worker and its database do
+not read its values. Existing projects without a profile keep their current
+behavior, including the bundled fixture's operator-configured form login.
+
 `TF4_CONSOLE_TWIN_BASELINE` and `TF4_CONSOLE_CONVERSION_BASELINE` optionally
 prefill the old application URL for existing projects. For new conversion
 projects, configure `TF4_CONSOLE_SOURCE_HOSTS` to allow HTTPS Git source
@@ -191,88 +238,19 @@ baseline fails this gate. Turning off strict twin parity permits retaining a
 candidate with failing functional checks; it never bypasses promotion checks
 to deploy that candidate.
 
+Twin playbooks that set `allowUnavailableLegacyRuntime: true` can offer
+**Legacy runtime unavailable** with a required reason. With schema salvage
+enabled, the worker builds a candidate from pinned source and runs compile,
+runtime-contract and target browser checks using the project's configured
+fixture. The legacy browser and parity comparison remain blocked, even when
+target checks pass. Inspect the candidate and `receipts/target-only.json` in
+the run workspace. This mode never promotes the candidate or changes image
+admission; do not enter credentials in the reason.
+
 ## Configured project profiles
 
-### Remote browser display
-
-Load the `tf4/agent-vnc:0.1.0` image in kind and set `TF4_BROWSER_VNC=1`
-on the console/worker to opt in. The console forwards WebSockets only to the
-single ready display pod for the selected run, after checking its exact
-browser origin and operator/approver/admin session. Outside local dev mode,
-set `TF4_CONSOLE_PUBLIC_URL` to the console's browser origin. VNC and
-websockify listen on the pod's loopback only; no Service exposes them.
-For additional trusted HTTPS gateways, set `TF4_CONSOLE_ALLOWED_ORIGINS`
-to a comma-separated list of exact origins (no paths or wildcards).
-This only extends the WebSocket origin check; it does not grant a Console role.
-Resume is enabled only for eligible suspended DBOS workflows.
-
-Set `TF4_CONSOLE_CATALOG` to a JSON file managed by the console operator.
-Each profile pairs a project and
-playbook file relative to the repository. The project YAML specifies
-the approved source and target repositories. Browser clients only submit
-the profile ID; they cannot supply paths or Git URLs.
-
-```json
-[
-  {
-    "id": "migration",
-    "label": "Migration demo",
-    "project": "projects/demo.yaml",
-    "playbook": "playbooks/demo.yaml",
-    "history": ["demo-123456"],
-    "codeUrl": "https://example.test/team/target",
-    "prUrl": "https://example.test/team/target/pull/1"
-  }
-]
-```
-
-`history`, `codeUrl`, `prUrl`, and a prior salvage run ID (`reuse`) are optional. Historical receipts are read
-from `TF4_RUNS_DIR` (default: `runs`). Profiles default to `kind: "conversion"`.
-`playbooks/<playbook-id>.console.yaml` declares the step rail, durable operation
-matches, parity references and preview links. The playbook ID comes from the
-recorded workflow input, configured history, or an explicitly archived run.
-The UI polls `GET /api/runs/:id/summary` every 15 seconds. Asset approval must
-include the summary's `stateVersion`; a stale or missing version returns
-`409 Conflict`. The full run endpoint still supplies artifact details.
-Set `kind: "twin"` to start generation from a twin playbook with a
-`generation` contract; these profiles do not accept `reuse`.
-Operators can set `candidateRun` on a twin profile to validate a recorded
-candidate again without generating or editing it. The compiler builds the
-recorded commit in a separate checkout, using local pinned container images.
-The Maven gate keeps dependencies in `~/.cache/tf4/maven/repository` (or
-`$TF4_MAVEN_CACHE_DIR/repository`, which can live on a persistent volume).
-On first use it seeds that directory from the service user's local
-`~/.m2/repository` if present; it does not mount the user's Maven settings.
-Start the Maven proxy with `docker compose -f infra/compose.yaml up -d maven-proxy`.
-The compile and package containers can only reach the proxy on the internal
-`tf4-maven` network. The proxy serves artifacts from `~/.m2/repository`
-read-only and caches upstream responses on a named volume. It defaults to
-Maven Central for misses; set `TF4_MAVEN_MIRROR_URL` to an approved,
-credential-free HTTPS repository before starting the service to use that
-upstream instead. Dependency transfers that fail with 429 or 5xx are retried
-twice, after two and four seconds. An uncached dependency can still fail if
-the upstream remains unavailable or rate-limited. The proxy verifies upstream
-TLS with the host CA bundle; set `TF4_MAVEN_CA_BUNDLE` if the host uses a
-different CA bundle path.
-
-For enterprise builds, point `TF4_VERIFY_MAVEN_MIRROR` at the verifier-reachable
-IPv4 endpoint of a credential-free Maven mirror. The TF4 proxy can serve
-the host Maven cache read-only and the verification builder generates its own
-settings. There is no fallback to the dev-local validator.
-Set `TF4_VERIFY_MAVEN_OFFLINE_CACHE` to the Maven repository directory to copy
-that cache into the isolated builder, deny mirror egress, and use Maven's
-offline mode. Cache misses fail the build; they do not fall back to Central.
-Before compilation the offline verifier resolves Maven dependencies, including
-transitives. Generation and patch turns receive the Spring/Maven stack catalog
-from that same cache, distinguishing cached JARs from parent and BOM POMs.
-Prefer libraries with a fully cached closure and use compatible cached pins in
-`dependencyManagement` to repair transitive cache misses.
-Set `TF4_VERIFY_NPM_OFFLINE_CACHE` to a dedicated npm cache directory populated
-from approved package artifacts ([AKS provisioning](aks-npm-cache.md)). Only its `_cacache` is copied.
-The verifier checks the candidate lockfile and installs offline with scripts disabled.
-The generated commit remains in the run's `target/` checkout until all gates pass.
-A run without fixture settings or a candidate driver is marked `blocked`;
-it cannot promote an artifact or update the live preview.
+See [configured Console project profiles](console-project-profiles.md) for remote
+browser display, project catalogs, candidate replay, and build cache setup.
 
 ## Metrics
 
