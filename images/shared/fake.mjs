@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: EPL-2.0
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { enforceContextManifest } from "./context-manifest.mjs";
 import { dirs, readTask, writeOutputs } from "./contract.mjs";
 
+enforceContextManifest("fake", { model: () => "fake" });
 const startedAt = new Date().toISOString();
 const task = readTask();
 let summary = `fake runtime handled ${task.kind}`;

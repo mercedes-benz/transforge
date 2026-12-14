@@ -1,0 +1,29 @@
+# Clones the dedicated cache-share Secret into each restricted verifier namespace when it is created.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata: {name: tf4-verifier-build-cache-share}
+spec:
+  background: false
+  rules:
+    - name: clone-build-cache-share
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+              names: ["tf4-verify-*"]
+              operations: [CREATE]
+              selector:
+                matchLabels:
+                  tf4-verify: "true"
+                  pod-security.kubernetes.io/enforce: restricted
+      generate:
+        apiVersion: v1
+        kind: Secret
+        name: tf4-build-cache-share
+        namespace: "{{ request.object.metadata.name }}"
+        synchronize: false
+        clone:
+          namespace: transforge4
+          name: tf4-build-cache-share

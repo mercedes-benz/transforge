@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import path from "node:path";
+import type { InventoryDiagnostic } from "./dotnet-diagnostics.ts";
+import type { UiFramework } from "./dotnet-razor.ts";
 import { classifyLegacyFile, matchesResourceBundle, torquePeerKeys } from "./file-coverage.ts";
 export { readLegacyInventory } from "./read-checkout.ts";
 
@@ -13,7 +15,10 @@ export type InventoryKind = typeof inventoryKinds[number];
 type Citation = { path: string; line: number };
 type Item = { id: string; kind: InventoryKind; name: string; citations: Citation[] };
 type Link = { from: string; to: string; label: string };
-export type InventoryOptions = { errorCode: RegExp; fileExchangePaths?: RegExp };
+export type InventoryOptions = { errorCode: RegExp; fileExchangePaths?: RegExp; adapter?: "laravel" | "dotnet";
+  submodules?: { path: string; initialized: boolean }[] };
+export type { InventoryDiagnostic } from "./dotnet-diagnostics.ts";
+export type { UiFramework } from "./dotnet-razor.ts";
 export type Source = { path: string; text: string; encoding: "utf-8" | "shift_jis" };
 const xmlTags = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<!(?:[^"'[>]|"[^"]*"|'[^']*'|\[[\s\S]*?\])*?>|<(\/?)([\w:-]+)\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
 const attributes = /([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -274,4 +279,6 @@ export function extractLegacyInventory(sources: readonly Source[], options: Inve
     encodings, files, libraries, screenClasses, errorClasses };
 }
 /** Describes the extracted items, links, and source coverage. */
-export type LegacyInventory = ReturnType<typeof extractLegacyInventory>;
+export type LegacyInventory = ReturnType<typeof extractLegacyInventory> & { httpRoutes?: Record<string, { method: string; path: string }>;
+  diagnostics?: InventoryDiagnostic[]; uiFrameworks?: { id: string; frameworks: UiFramework[] }[];
+  projects?: { path: string; targetFramework?: string; outputType?: string }[] };

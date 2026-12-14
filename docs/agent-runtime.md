@@ -48,6 +48,16 @@ to the prefix before `/responses`; otherwise Codex uses `CODEX_BASE_URL`.
 The override leaves other runtimes' base URL unchanged. Azure OpenAI's
 `/openai/v1` route does not require a dated version; Azure Foundry's
 versioned project route uses `/api/projects/<project>/openai` as the base.
+The AKS deployment helper reads both optional settings when creating
+`tf4-llm` and preserves existing Secrets by default. To update only these
+settings on the existing Secret, run `infra/aks/deploy.sh secrets` with
+`TF4_ACK_RUNTIME_SECRETS=transforge4` and `TF4_UPDATE_CODEX_RESPONSES=1`.
+Set `CODEX_MODEL` in the same invocation to switch to an existing deployment
+alias. An unset key is preserved; an empty Responses base or API version is
+removed. The model alias cannot be empty.
+For Azure OpenAI v1, set `CODEX_RESPONSES_BASE_URL` to the approved
+`/openai/v1` base and export an empty `CODEX_API_VERSION`. New AgentRuns
+read the updated settings.
 
 For a Responses endpoint that rejects custom/freeform tools, set
 `CODEX_TOOL_MODE=function-only` in the AgentRun model Secret (`tf4-llm` by

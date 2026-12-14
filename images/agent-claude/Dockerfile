@@ -7,6 +7,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 RUN npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.337
 ENV HOME=/tmp NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 WORKDIR /opt/agent
-COPY images/shared/contract.mjs images/shared/claude.mjs ./
+COPY images/shared/contract.mjs images/shared/context-manifest.mjs images/shared/claude.mjs ./
 USER 10001:10001
 ENTRYPOINT ["node", "/opt/agent/claude.mjs"]

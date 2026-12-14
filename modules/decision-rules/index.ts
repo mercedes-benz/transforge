@@ -39,15 +39,19 @@ export async function nfrRequirementDecision(input: { evidence: boolean; bans: b
 /** Defines legacy Gate Names. */
 export const legacyGateNames = [
   "file-assignment", "library-disposition", "architecture", "java-call-graph", "typescript-api-wiring",
-  "error-table-write-traceability", "validation-rule-diff", "runtime-evidence-integrity", "deployment",
+  "error-table-write-traceability", "validation-rule-diff", "rendered-from-data", "runtime-evidence-integrity", "deployment",
 ] as const;
 /** Describes legacy Gate Metrics. */
-export type LegacyGateMetrics = Partial<Record<typeof legacyGateNames[number], "passed" | "failed">>;
+export type LegacyGateMetrics = Partial<Record<typeof legacyGateNames[number] | "csharp-call-graph", "passed" | "failed">>;
+
+/** Returns the gates a conversion must pass for the generated backend. */
+export const requiredGateNames = (backend: "spring-boot" | "aspnet-core" = "spring-boot") =>
+  legacyGateNames.map(gate => backend === "aspnet-core" && gate === "java-call-graph" ? "csharp-call-graph" as const : gate);
 
 /** Returns legacy Publication Decision. */
 export async function legacyPublicationDecision(planned: number, contextReady: number, gates: LegacyGateMetrics, inputGaps = 0, assumedCount = 0,
-  scope: "full" | "source-only" = "full") {
-  const required = legacyGateNames.filter(gate => scope === "full" || (gate !== "runtime-evidence-integrity" && gate !== "deployment"));
+  scope: "full" | "source-only" = "full", backend: "spring-boot" | "aspnet-core" = "spring-boot") {
+  const required = requiredGateNames(backend).filter(gate => scope === "full" || (gate !== "runtime-evidence-integrity" && gate !== "deployment"));
   const missing = required.filter(gate => gates[gate] !== "passed" && gates[gate] !== "failed");
   const failed = required.filter(gate => gates[gate] === "failed");
   const { allow } = promotionOutput.parse(await evaluate("legacy-publication", {

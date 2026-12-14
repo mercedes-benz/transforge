@@ -12,6 +12,17 @@ verifier into AKS, configure these values for the worker or CLI:
 | `TF4_VERIFY_KUBECONFIG` | An absolute kubeconfig path containing that context. |
 | `TF4_VERIFY_ACR_HOST` | The ACR hostname, without a scheme or repository path. |
 | `TF4_VERIFY_COSIGN_PUBLIC_KEY` | An absolute path to the approved Cosign public key. |
+| `TF4_VERIFY_POSTGRES_IMAGE` | Qualified digest in the configured ACR's `transforge4/verifier-postgres` repository. |
+| `TF4_VERIFY_FLYWAY_IMAGE` | Qualified digest in the configured ACR's `transforge4/verifier-flyway` repository. |
+| `TF4_VERIFY_BROWSER_IMAGE` | Qualified digest in the configured ACR's `transforge4/agent-controller-browser` repository. |
+
+Pass all three image references together to `infra/aks/deploy.sh worker` to
+enable installation on the worker, or omit all three for build-only operation.
+Provide full `<registry>/transforge4/<repository>@sha256:<digest>` references,
+not tags. Scan each exact digest for vulnerabilities and secrets, sign it
+through the TF4 signing window, and independently verify it before rollout.
+Check PostgreSQL initialization and Flyway migration under the verifier's
+non-root UID/GID 10001 and read-only root filesystem.
 
 The AKS runtime image builds pinned `regctl` and `cosign` binaries alongside
 `kubectl`. Give the worker's
@@ -20,6 +31,13 @@ read the images and signatures used by verification. Separately, verify that
 nodes on the AKS `agents` pool can pull those images: the worker's registry
 push credentials are not passed to the Jobs.
 
+`regctl` publishes with the candidate push credential (`REGCTL_CONFIG`), while
+`cosign` reads signatures with the verifier pull credential (`DOCKER_CONFIG` →
+`tf4-verifier-image-pull`). That pull token's scope map must include
+`content/read` and `metadata/read` on `transforge4/verified-candidate` before
+deployment verification. The run page's blocked reason distinguishes
+registry-unauthorized from signature-missing.
+
 On AKS with Kyverno 1.18, create the `transforge4/tf4-verifier-image-pull`
 dockerconfigjson Secret using a separate pull-only token with
 `content/read` and `metadata/read` on the exact configured repositories.
@@ -27,6 +45,13 @@ For source-only conversion these are `transforge4/verifier-builder` and
 `transforge4/agent-verify-packager`. Before enabling deployment or replay,
 qualify the configured PostgreSQL, Flyway, and browser images and add only
 their repositories and `transforge4/verified-candidate` as needed.
+
+For reviewed legacy database baselines, the AKS worker reads sanitized seed
+exports from `TF4_VERIFY_SEED_DIR` (`/tf4-runs/seed-exports`, on the `runs` PVC).
+Provision the directory and stage only approved, sanitized exports there.
+Submit the file path relative to that directory and the SHA-256 of the exact
+file in the operator review. Do not stage database credentials or raw snapshots.
+
 For source-only conversion with a generated seed assumption, set
 `TF4_NFR_SEED_IMAGE` on the worker to a signed, qualified PostgreSQL image
 digest with the non-root PostgreSQL account at UID/GID 999. Permit the worker
@@ -66,11 +91,17 @@ separate `TF4_AGENT_COMPOSITION` name on both processes. Configure the
 `TF4_AKS_IMAGE_CODEX`, `TF4_AKS_IMAGE_CONTROLLER_BROWSER` and
 `TF4_AKS_IMAGE_VNC` digests for their local image references. On the worker,
 set `TF4_AKS_IMAGE_EMBEDDING` to the qualified embedding image digest when
-using a model-backed domain graph. Its transfer directory uses the writable
+using a model-backed domain graph. If embeddings use a separate provider path,
+set `TF4_EMBEDDING_BASE_URL` on `tf4-llm` (an HTTPS base without query or fragment).
+The embedding agent appends `/embeddings` and uses the existing bearer credential;
+other agents continue to use `CODEX_BASE_URL`. Its transfer directory uses the writable
 `TF4_RUNS_DIR` mount shared with AgentRuns. Verify the
 display through an isolated credential-free browser fixture before launch;
 image configuration alone does not prove that the registry pull, sidecars or
 websocket proxy work.
+
+For Codex in the default AKS workspace, configure approved model hostnames
+through the [hostname-allowlisted egress proxy](../infra/aks/git-egress-proxy/README.md).
 
 For model-backed embeddings, render the namespace-local policy from the
 operator-approved Codex model-egress policy in the same namespace:
@@ -125,6 +156,12 @@ does **not** sign the candidate. Before deployment verification can start its
 Job, scan and sign that exact digest through the approved release process.
 The verifier checks the Cosign signature before creating each AKS Job. Do not
 mount a signing key on the worker or relax admission to run an unsigned image.
+The deployment verifier checks the candidate signature before starting its
+fixture jobs. If signature verification fails, the deployment verdict records
+the failing image by digest and the conversion stops without spending a repair
+turn. Check the worker's registry read permissions and qualify the recorded
+digest using the approved signing window. A successful image build alone is
+not a deployment receipt, and parity cannot run until deployment passes.
 
 ### Signing window
 

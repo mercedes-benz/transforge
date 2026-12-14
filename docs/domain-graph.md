@@ -3,6 +3,18 @@
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Local hybrid domain graph
 
+## Bounded domain evidence
+
+`partitionDomainEvidence(graph, { bytes, records })` in
+`modules/graph-domain-builder/domain-packets.ts` assigns every node and outgoing
+link to one ordered packet, including edges that cross packet boundaries. The
+manifest records the exact coverage totals and a digest per packet. Use
+`readDomainPacket` with that trusted manifest and a per-request context allowance
+to read just one packet and verify its digest. The default source is in memory;
+the source interface also permits stores that read one packet at a time.
+The JSON byte cap does not account for surrounding prompt text or model-specific
+tokenization. Existing generation prompts do not consume packets automatically.
+
 `infra/compose.yaml` builds the PostgreSQL 16.4 image for linux/amd64 from pinned inputs: the official Apache AGE 1.6.0 PG16 release archive and pgvector 0.8.2. Fresh databases initialize `public.tf4_domain_graphs` automatically. Each graph save records the JSON snapshot and creates its AGE mirror in one transaction. AGE mirror names are derived from the run ID and snapshot; saving the same snapshot reuses its validated mirror. A new run or changed snapshot gets its own mirror. The legacy shared `tf4_domain_graph` and inconsistent graph identities are left untouched. Relationships have the declared structural labels; old or unknown labels are retained as `RELATES_TO` with their original names.
 
 **Embeddings.** Backfill and cosine search work offline with deterministic, normalized 1536-dimensional hashed trigrams. This measures lexical similarity, not semantic similarity. Each vector records its producer in `embedding_model` and its dimension in the pgvector value. Partial HNSW indexes cover 1536-dimensional and half-precision 3072-dimensional cosine searches. Search only compares embeddings from the same model and dimension.
@@ -28,7 +40,7 @@ The approved Azure deployment is `text-embedding-3-large` on the OpenAI-compatib
 3. Mirror existing snapshots without running workflows:
 
    ```sh
-   node --import tsx --input-type=module -e 'import { PostgresGraph } from "./modules/graph-domain-builder/index.ts"; import { defaultDatabaseUrl } from "./src/esb/dbos.ts"; console.log("Snapshots mirrored:", await new PostgresGraph(defaultDatabaseUrl).backfill());'
+   node --import tsx --input-type=module -e 'import { PostgresGraph } from "./modules/graph-domain-builder/index.ts"; import { databaseUrlFromEnv } from "./src/esb/dbos.ts"; console.log("Snapshots mirrored:", await new PostgresGraph(databaseUrlFromEnv()).backfill());'
    ```
 
 4. Compare the DBOS table counts and workflow status counts against the pre-cutover values. Verify the extensions and that embeddings are still null.

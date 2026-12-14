@@ -16,6 +16,9 @@ const verifierImages = [
 export function replayConfiguration(env: Record<string, string | undefined>) {
   const missing = verifierImages.filter(name => !pinnedImage.safeParse(env[name]).success);
   if (!z.url().safeParse(env.TF4_VERIFY_MAVEN_MIRROR).success) missing.push("TF4_VERIFY_MAVEN_MIRROR");
+  if (env.TF4_VERIFY_DOTNET_BUILDER_IMAGE !== undefined && !pinnedImage.safeParse(env.TF4_VERIFY_DOTNET_BUILDER_IMAGE).success)
+    missing.push("TF4_VERIFY_DOTNET_BUILDER_IMAGE");
+  if (env.TF4_VERIFY_NUGET_MIRROR !== undefined && !z.url().safeParse(env.TF4_VERIFY_NUGET_MIRROR).success) missing.push("TF4_VERIFY_NUGET_MIRROR");
   return { configured: !missing.length, missing };
 }
 

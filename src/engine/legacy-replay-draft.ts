@@ -2,8 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
+import path from "node:path";
 import type { LegacyInventory } from "../../modules/legacy-inventory/index.ts";
 import { readLegacyText } from "../checks/legacy-sql.ts";
+import { laravelView } from "../../modules/legacy-inventory/laravel-source.ts";
 import { screenPath } from "../project/parity-schema.ts";
 import { jspCandidates } from "./legacy-replay-hints.ts";
 import type { LegacyEntryPoints } from "./legacy-entry-points.ts";
@@ -14,9 +16,52 @@ function actionRoute(name: string) {
   if (/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(route)) return route;
 }
 
+const maxBladeDependencyDepth = 16;
+
+function bladeHints(file: string, content: string) {
+  const markup = content.replace(/\{\{--[\s\S]*?--\}\}|<!--[\s\S]*?-->/g, "");
+  const prefix = file.slice(0, file.lastIndexOf("resources/views/") + "resources/views/".length);
+  const dependencies = [...markup.matchAll(/(?<!@)@(?:extends|include|component)\s*\(\s*(['"])([\w-]+(?:[./][\w-]+)*)\1\s*(?=[,)])/g)]
+    .map(match => prefix + match[2]!.replaceAll(".", "/") + ".blade.php");
+  const anchors = [...markup.matchAll(/<[a-z][^<>]*?\s+id\s*=\s*(['"])([A-Za-z][A-Za-z0-9_-]{0,79})\1/gi)]
+    .map(match => "#" + match[2]);
+  return { dependencies, anchors };
+}
+
+function razorHints(file: string, content: string) {
+  const markup = content.replace(/@\*[\s\S]*?\*@|<!--[\s\S]*?-->/g, "");
+  const views = file.search(/(?:^|\/)Views\//);
+  const root = views < 0 ? "" : file.slice(0, views + (file[views] === "/" ? 1 : 0));
+  const shared = (name: string) => name.startsWith("~/") ? [root + name.slice(2)] :
+    [path.posix.join(path.posix.dirname(file), name + ".cshtml"), `${root}Views/Shared/${name}.cshtml`];
+  const dependencies = [
+    ...[...markup.matchAll(/\bLayout\s*=\s*"(~\/[^"]+\.cshtml)"/g)].flatMap(match => shared(match[1]!)),
+    ...[...markup.matchAll(/\b(?:Html\.(?:Render)?Partial(?:Async)?|RenderPage)\(\s*"([^"]+)"/g)].flatMap(match => shared(match[1]!)),
+  ];
+  return { dependencies, anchors: bladeHints(file, markup).anchors };
+}
+
+function bladeAnchors(file: string, templates: ReadonlyMap<string, ReturnType<typeof bladeHints>>) {
+  const queue = [{ file, depth: 0 }];
+  const seen = new Set([file]);
+  const anchors = new Set<string>();
+  for (const item of queue) {
+    const template = templates.get(item.file);
+    if (!template) continue;
+    for (const anchor of template.anchors) anchors.add(anchor);
+    if (item.depth >= maxBladeDependencyDepth) continue;
+    for (const dependency of template.dependencies) {
+      if (seen.has(dependency) || !templates.has(dependency)) continue;
+      seen.add(dependency);
+      queue.push({ file: dependency, depth: item.depth + 1 });
+    }
+  }
+  return [...anchors].sort();
+}
+
 /** Returns legacy Replay Draft. */
 export async function legacyReplayDraft(root: string, inventory: LegacyInventory, entry: LegacyEntryPoints,
-  readOnlyPaths: readonly string[]) {
+  readOnlyPaths: readonly string[], bladeFiles = inventory.files) {
   const nodes = new Map(inventory.nodes.map(node => [node.id, node]));
   const paths = [...new Set(readOnlyPaths.filter(value => screenPath.safeParse(value).success))].sort();
   const match = (path: string, route: string) => {
@@ -25,6 +70,7 @@ export async function legacyReplayDraft(root: string, inventory: LegacyInventory
     return base.endsWith(suffix) ? base.slice(0, -suffix.length) : undefined;
   };
   const routes = entry.actions.map(item => {
+    if (inventory.httpRoutes) return;
     const source = nodes.get(item.unit);
     return source && actionRoute(source.name);
   });
@@ -32,13 +78,24 @@ export async function legacyReplayDraft(root: string, inventory: LegacyInventory
     const prefix = route && match(path, route);
     return prefix === undefined ? [] : [prefix];
   })));
-  const exactActions = new Map(paths.map(path => [path,
-    entry.actions.filter((_, index) => routes[index] && match(path, routes[index]!) !== undefined).map(item => item.unit)]));
-  const fileNames = inventory.files.filter(file => file.read && /\.jspx?$/i.test(file.path)).map(file => file.path);
+  const normalized = (path: string) => path.split("?")[0]!.replace(/\/$/, "");
+  const exactActions = new Map(paths.map(path => [path, entry.actions.filter((item, index) => {
+    const http = inventory.httpRoutes?.[item.unit];
+    if (http) return http.method === "GET" && normalized(path) === normalized(http.path);
+    return routes[index] && match(path, routes[index]!) !== undefined;
+  }).map(item => item.unit)]));
+  const razor = inventory.projects !== undefined;
+  const fileNames = (inventory.httpRoutes ? bladeFiles : inventory.files)
+    .filter(file => file.read && (inventory.httpRoutes ? razor ? /\.cshtml$/i.test(file.path) : laravelView(file.path) : /\.jspx?$/i.test(file.path))).map(file => file.path);
   const jsp = new Map<string, ReturnType<typeof jspCandidates>>();
+  const blade = new Map<string, ReturnType<typeof bladeHints>>();
   const unread: string[] = [];
   for (const file of [...new Set(fileNames)].sort()) {
-    try { jsp.set(file, jspCandidates(await readLegacyText(root, file))); }
+    try {
+      const content = await readLegacyText(root, file);
+      if (inventory.httpRoutes) blade.set(file, razor ? razorHints(file, content) : bladeHints(file, content));
+      else jsp.set(file, jspCandidates(content));
+    }
     catch { unread.push(file); }
   }
   const forwardScreens = new Set(entry.screens.map(item => item.unit));
@@ -75,7 +132,8 @@ export async function legacyReplayDraft(root: string, inventory: LegacyInventory
     const source = nodes.get(item.unit);
     return { id: item.unit, source: source?.citations ?? [],
       fromActionIds: actions.filter(action => action.forwardScreenIds.includes(item.unit)).map(action => action.id),
-      staticAnchors: jsp.get(source?.name ?? "")?.anchors ?? [], targetRoute: null, replay: null };
+      staticAnchors: inventory.httpRoutes ? bladeAnchors(source?.name ?? "", blade) : jsp.get(source?.name ?? "")?.anchors ?? [],
+      targetRoute: null, replay: null };
   });
   const payload = { version: 1 as const, sourceCommit: entry.sourceCommit, entryPointSha256: entry.sha256,
     actions, screens, unread, blocking: [...actions.map(item => item.id), ...screens.map(item => item.id)] };

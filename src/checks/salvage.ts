@@ -13,7 +13,7 @@ const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
 /** Describes salvage Check Input. */
 export interface SalvageCheckInput {
   workspace: string; category: string; kind: SalvageKind; output: string; declared: string[]; read: PinnedReader; definitionPattern?: string;
-  options?: Pick<CategoryOptions, "minLinkedRooms" | "tileTypeMask">; peers?: Peers;
+  options?: Pick<CategoryOptions, "minLinkedRooms" | "tileTypeMask">; peers?: Peers; frameAttribute?: string;
 }
 /** Describes salvage Check Result. */
 export interface SalvageCheckResult { ok: boolean; problems: string[]; counts: Record<string, number>; hash?: string; pngs: string[] }
@@ -46,7 +46,7 @@ export async function checkSalvage(input: SalvageCheckInput): Promise<SalvageChe
   result.hash = createHash("sha256").update(raw).digest("hex");
   let value: unknown;
   try { value = JSON.parse(raw.toString("utf8")); } catch { result.problems.push(`${input.output} must contain valid JSON.`); return result; }
-  const parsed = salvageOutputSchema(input.kind).safeParse(value);
+  const parsed = salvageOutputSchema(input.kind, input.frameAttribute).safeParse(value);
   if (!parsed.success) {
     const skipped = typeof value === "object" && value !== null && "skipped" in value;
     const issues = parsed.error.issues.flatMap(issue =>

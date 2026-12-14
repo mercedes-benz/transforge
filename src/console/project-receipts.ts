@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { Client } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import type { Project } from "../project/schema.ts";
-import { defaultDatabaseUrl, runtimeDatabaseMigrations } from "../esb/dbos.ts";
+import { databaseUrlFromEnv, runtimeDatabaseMigrations } from "../esb/dbos.ts";
 
 /** Record Project Launch. */
 export async function recordProjectLaunch(project: Project) {
-  const db = new Client({ connectionString: defaultDatabaseUrl, connectionTimeoutMillis: 5000 });
+  const db = new Client({ ...databaseConnection(databaseUrlFromEnv()), ...databaseLimits() });
   await db.connect();
   try {
     await db.query("BEGIN");

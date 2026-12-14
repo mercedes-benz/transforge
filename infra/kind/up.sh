@@ -24,6 +24,7 @@ fi
 helm upgrade --install crossplane crossplane-stable/crossplane --namespace crossplane-system --create-namespace \
   --version "$CROSSPLANE_CHART_VERSION" "${values[@]}" --wait --timeout 5m
 kubectl apply -f infra/kind/bootstrap.yaml
+kubectl apply -f infra/kind/console-access.yaml
 cat <<YAML | kubectl apply -f -
 apiVersion: pkg.crossplane.io/v1
 kind: Provider

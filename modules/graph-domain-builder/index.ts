@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { Client } from "pg";
+import { databaseConnection, databaseLimits } from "../database-connection.ts";
 import { z } from "zod";
 import { mirrorGraph } from "./age.ts";
 import { graphText, vectorLiteral, type Embed, type Embedding } from "./embedding.ts";
@@ -21,15 +22,39 @@ export type DomainGraph = z.infer<typeof graphSchema>;
 type Change = { op: string; file: string; id: string; attributes: Record<string, string> };
 /** Build Schema Graph. */
 export function buildSchemaGraph(changes: Change[]): DomainGraph {
-  const tables = new Map(changes.filter(change => change.op === "createTable" && change.attributes.tableName)
-    .map(change => [change.attributes.tableName!, change]));
+  return projectSchemaGraph(changes).graph;
+}
+
+export function projectSchemaGraph<T extends Change>(changes: T[]) {
+  const tables = new Map<string, T>();
+  const keys: { from: string; to: string; name?: string; evidence: T }[] = [];
+  const unresolved: T[] = [];
+  for (const change of changes) {
+    const { tableName, oldTableName, newTableName, baseTableName, referencedTableName, constraintName } = change.attributes;
+    if (change.op === "createTable" && tableName && !tables.has(tableName)) tables.set(tableName, change);
+    else if (change.op === "renameTable" && oldTableName && newTableName && tables.has(oldTableName) && !tables.has(newTableName)) {
+      tables.delete(oldTableName);
+      tables.set(newTableName, change);
+      for (const key of keys) {
+        if (key.from === oldTableName) key.from = newTableName;
+        if (key.to === oldTableName) key.to = newTableName;
+      }
+    } else if (change.op === "dropTable" && tableName && tables.delete(tableName)) {
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i]!.from === tableName || keys[i]!.to === tableName) keys.splice(i, 1);
+      }
+    } else if (change.op === "addForeignKeyConstraint" && baseTableName && referencedTableName &&
+      tables.has(baseTableName) && tables.has(referencedTableName)) {
+      keys.push({ from: baseTableName, to: referencedTableName, name: constraintName, evidence: change });
+    } else if (change.op === "dropForeignKeyConstraint" && baseTableName && constraintName) {
+      const index = keys.findIndex(key => key.from === baseTableName && key.name === constraintName);
+      if (index < 0) unresolved.push(change);
+      else keys.splice(index, 1);
+    } else unresolved.push(change);
+  }
   const nodes = [...tables].map(([name, change]) => ({ id: name, kind: "legacy-table", name, source: `${change.file}#${change.id}` }));
-  const links = changes.flatMap(change => {
-    const { baseTableName, referencedTableName } = change.attributes;
-    return change.op === "addForeignKeyConstraint" && baseTableName && referencedTableName && tables.has(baseTableName) && tables.has(referencedTableName)
-      ? [{ from: baseTableName, to: referencedTableName, label: "foreign key" }] : [];
-  });
-  return graphSchema.parse({ nodes, links });
+  const links = keys.map(({ from, to }) => ({ from, to, label: "foreign key" }));
+  return { graph: graphSchema.parse({ nodes, links }), keys, unresolved };
 }
 
 /** Implements the postgres Graph. */
@@ -37,7 +62,7 @@ export class PostgresGraph {
   constructor(private readonly connectionString: string) {}
 
   private async query<T>(run: (db: Client) => Promise<T>) {
-    const db = new Client({ connectionString: this.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 30_000 });
+    const db = new Client({ ...databaseConnection(this.connectionString), ...databaseLimits() });
     await db.connect();
     try { return await run(db); } finally { await db.end(); }
   }

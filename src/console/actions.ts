@@ -3,17 +3,19 @@
 // SPDX-License-Identifier: EPL-2.0
 import path from "node:path";
 import { Client } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import { z } from "zod";
+import { assertCatalogPair, catalogOwner, parseCatalogReference } from "../project/catalog-source.ts";
 import { changedPaths } from "../engine/fsutil.ts";
 import { generatedTargetFingerprint, isRecordedCandidate, isTuningRevision } from "../engine/provenance.ts";
 import { runWorkflowName } from "../engine/run.ts";
 import { twinRunOptions } from "../engine/run-options.ts";
 import { twinGenerationWorkflowName } from "../engine/twin-generation.ts";
-import { defaultDatabaseUrl } from "../esb/dbos.ts";
+import { databaseUrlFromEnv } from "../esb/dbos.ts";
 import { containedFile } from "./artifacts.ts";
 
 /** Run Action. */
-export const runAction = z.enum(["retry", "promote", "resume", "source-only", "start-deferred-parity", "attest-sign-in"]);
+export const runAction = z.enum(["retry", "retry-failed-step", "promote", "resume", "source-only", "start-deferred-parity", "attest-sign-in"]);
 /** Describes run Action. */
 export type RunAction = z.infer<typeof runAction>;
 /** Run Action Body. */
@@ -25,7 +27,7 @@ const promotionInput = z.object({ projectFile: z.string(), playbookFile: z.strin
 
 /** Returns lock Run Action. */
 export async function lockRunAction<T>(id: string, request: () => Promise<T>) {
-  const db = new Client({ connectionString: defaultDatabaseUrl, connectionTimeoutMillis: 5_000 });
+  const db = new Client({ ...databaseConnection(databaseUrlFromEnv()), ...databaseLimits() });
   await db.connect();
   try {
     await db.query("BEGIN");
@@ -98,12 +100,15 @@ export async function promotionProvenance(target: string, steps: Step[]) {
 }
 
 /** Returns promotion Files. */
-export async function promotionFiles(repo: string, input: unknown) {
+export async function promotionFiles(repo: string, input: unknown, env = process.env) {
   const parsed = promotionInput.safeParse(input);
   if (!parsed.success) return;
+  assertCatalogPair(parsed.data.projectFile, parsed.data.playbookFile);
+  const project = catalogOwner(parsed.data.projectFile, env);
   const [projectFile, playbookFile] = await Promise.all([
-    containedFile(repo, path.relative(repo, parsed.data.projectFile)),
-    containedFile(repo, path.relative(repo, parsed.data.playbookFile)),
+    project ? parsed.data.projectFile : containedFile(repo, path.relative(repo, parsed.data.projectFile)),
+    project && parseCatalogReference(parsed.data.playbookFile) ? parsed.data.playbookFile :
+      containedFile(repo, path.relative(repo, parsed.data.playbookFile)),
   ]);
   if (projectFile && playbookFile) return { projectFile, playbookFile, options: parsed.data.options };
 }

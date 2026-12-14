@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Stagehand, localBrowser } from "@browserbasehq/stagehand";
+import { layoutSnapshot } from "./legacy-layout.mjs";
 import { visibleDom } from "./look-and-feel.mjs";
 import { waitForServer } from "./browser-run.mjs";
 import { startTarget, targetUrl } from "./target-process.mjs";
@@ -51,8 +52,9 @@ export async function captureScreen(page, screen, allowed, authMarker) {
   const receipt = createHash("sha256").update(JSON.stringify([inputValues, text.replace(/\s+/g, " ").trim()])).digest("hex");
   const nodes = await page.evaluate(visibleDom);
   const image = Buffer.from(await page.screenshot({})).toString("base64");
+  const layout = screen.layout ? await page.evaluate(layoutSnapshot) : undefined;
   if (!await authenticated()) return { authRequired: true };
-  return { receipt, nodes, image };
+  return { receipt, nodes, image, ...(layout && { layout }) };
 }
 
 /** Capture Candidate. */

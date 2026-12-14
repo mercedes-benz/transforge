@@ -7,7 +7,7 @@ import { z } from "zod";
 import { readRecordedTurns } from "../../modules/doc-runner/agent-turns.ts";
 import { runDocumentation, type DocumentationInput } from "../../modules/doc-runner/index.ts";
 import { PostgresGraph } from "../../modules/graph-domain-builder/index.ts";
-import { defaultDatabaseUrl } from "../esb/dbos.ts";
+import { databaseUrlFromEnv } from "../esb/dbos.ts";
 import { writeJson } from "./fsutil.ts";
 
 const hex = (size: number) => z.string().regex(new RegExp(`^[a-f0-9]{${size}}$`));
@@ -60,7 +60,7 @@ export async function documentTwin(input: {
     candidate: { generationRun, commit, verified: Boolean(generated?.turns.length) },
     recordedTurns: [{ runId: generationRun, turns: generated?.turns ?? [] }, { runId, turns: validation }],
     graph: { load: async () => generated?.recorded.graph ?
-      new PostgresGraph(defaultDatabaseUrl).load(generationRun) : { nodes: [], links: [] } },
+      new PostgresGraph(databaseUrlFromEnv()).load(generationRun) : { nodes: [], links: [] } },
     parity: measured && { status: measured.status, checks: measured.rounds.at(-1) ?? [] },
   });
 }

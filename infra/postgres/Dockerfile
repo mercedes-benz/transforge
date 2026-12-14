@@ -25,4 +25,5 @@ FROM postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c
 COPY --from=extensions /extensions/usr/ /usr/
 COPY 10-domain-graph.sql /docker-entrypoint-initdb.d/10-domain-graph.sql
 COPY 20-age-provisioner.sql /docker-entrypoint-initdb.d/20-age-provisioner.sql
+COPY 30-artifact-index.sql /docker-entrypoint-initdb.d/30-artifact-index.sql
 USER postgres

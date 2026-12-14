@@ -29,6 +29,10 @@ An AgentRun reservation is retained after an ambiguous apply error and is reconc
 
 For a dedicated worker, configure its current `TF4_WORKER_VERSION` on the Console to expose version-checked resume and checkpoint rewind of existing runs. Promotion that creates a new twin run goes through the admission queue. Fork-based retry is unavailable in enqueue-only mode; it must not start an unadmitted run.
 
+**Retry from failed step** is separate from rewind. An approver can use it on an interactive remote conversion that recorded the frozen Step 5 review and a clean failed generation slice or final verification checkpoint. The Console launches a new run through the normal admission path. The worker verifies the frozen review, asset/configuration digests, source and candidate commits, completed slice ledger and budget receipts. It reuses the reviewed decisions and replay mappings, opens a fresh legacy browser, and asks again for any candidate-specific mutation approval. Build, architecture, live parity and publication still run against the new run and its exact candidate. The previous run is unchanged.
+
+Runs that failed before recovery receipts were introduced, failures outside generation or final verification, and runs with changed frozen inputs require a new review. This action does not cover the separate twin Golden Master workflow. It does not bypass corporate sign-in or the initial operator review.
+
 This uses the enqueue-only pattern and workflow-side preflight from #62, superseding its direct Console enqueue path in admission mode. The #61 namespace priority guard is not the cluster scheduler: ordering here is strict FIFO, with no additional priority class.
 
 ## Local kind demonstration

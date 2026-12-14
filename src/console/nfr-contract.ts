@@ -11,8 +11,9 @@ import { withClient } from "../esb/dbos.ts";
 import { nfrSchema } from "../playbook/nfr-schema.ts";
 import { loadPlaybook } from "../playbook/schema.ts";
 import { enterpriseRetryStep, lockRunAction } from "./actions.ts";
-import { containedFile, runStatus } from "./artifacts.ts";
+import { containedFile, nfrSchemaFile, runStatus } from "./artifacts.ts";
 import { operatorDecisionGroups } from "./decision-groups.ts";
+import { containedPlaybook } from "./metadata.ts";
 import { timeline } from "./runtime.ts";
 import { stateVersion } from "./summary.ts";
 import type { z } from "zod";
@@ -23,7 +24,7 @@ export function localNfrDelegation(mode: string, value?: string) {
 }
 
 async function schemaAt(root: string) {
-  const file = await containedFile(root, "nfr_schema.json");
+  const file = await nfrSchemaFile(root);
   if (file) return nfrSchema.parse(JSON.parse(await readFile(file, "utf8")));
 }
 
@@ -33,7 +34,7 @@ export async function nfrContractView(repo: string, root: string, runId: string,
   if (!schema) return;
   const [contract, workflow, review, revision] = await Promise.all([readNfrContract(runId), timeline(repo, runId),
     canApprove ? readOperatorDecisionsReview(root, 0) : undefined, readNfrRevision(root)]);
-  const file = workflow?.playbookId && await containedFile(repo, `playbooks/${workflow.playbookId}.yaml`);
+  const file = workflow?.playbookId && await containedPlaybook(repo, workflow.playbookId);
   const display = file ? (await loadPlaybook(file)).spec?.nfrSchema : undefined;
   const configured = [...new Set(schema.flatMap(row => [row.twinModule, row.assumedTwinModule]))].filter((module): module is string => {
     if (!module) return false;
@@ -63,7 +64,7 @@ export async function submitNfrRevision(repo: string, root: string, id: string, 
         step.functionID === checkpoint && /^enterprise:wave:\d+:verify:\d+$/.test(step.name));
     });
     if (!eligible) return;
-    const file = workflow.playbookId && await containedFile(repo, `playbooks/${workflow.playbookId}.yaml`);
+    const file = workflow.playbookId && await containedPlaybook(repo, workflow.playbookId);
     const spec = file ? (await loadPlaybook(file)).spec : undefined;
     const definition = spec?.svfPdf?.nfr === input.nfr && spec.nfrSchema.find(row => row.id === input.nfr);
     const revised = definition && reviseNfrRules(contract, definition);

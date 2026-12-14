@@ -7,6 +7,18 @@ import { join } from "node:path";
 const segment = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 const stackGroup = /^(?:org\.(?:springframework|postgresql|flywaydb|apache|slf4j|yaml|junit|mockito|tomcat)|software\.amazon|com\.(?:fasterxml|nimbusds|zaxxer|google\.guava)|ch\.qos|io\.(?:netty|micrometer)|jakarta\.|javax\.|commons-)/;
 
+export function catalogSpringBootVersions(catalog: string) {
+  const entries = catalog.split("\n");
+  const releases = (artifact: string, pomOnly: boolean) => {
+    const prefix = `org.springframework.boot:spring-boot-${artifact}: `;
+    return (entries.find(entry => entry.startsWith(prefix))?.slice(prefix.length) ?? "").split(", ")
+      .map(value => pomOnly ? value.replace(/ \(POM only\)$/, "") : value)
+      .filter(value => /^\d+\.\d+\.\d+$/.test(value));
+  };
+  const plugins = new Set(releases("maven-plugin", false));
+  return releases("starter-parent", true).filter(version => plugins.has(version));
+}
+
 /** Returns cached Maven Versions. */
 export async function cachedMavenVersions(root: string, group: string, artifact: string) {
   if (!group.split(".").every(part => segment.test(part)) || !segment.test(artifact)) return [];

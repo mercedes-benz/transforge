@@ -5,6 +5,8 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { movedAsset } from "../../modules/playbook-asset-paths.ts";
+import { playbookDirectories } from "../playbook/locations.ts";
 import { containedFile, runId } from "./artifacts.ts";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
@@ -34,12 +36,42 @@ const metadata = z.strictObject({
 export type ConsoleMetadata = z.infer<typeof metadata>;
 
 /** Returns console Playbooks. */
+export async function playbookFiles(repo: string, suffix: string) {
+  const groups = await Promise.all(playbookDirectories.map(async dir => {
+    const entries = await readdir(path.join(repo, dir), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" || dir === "playbooks") throw error;
+      return [];
+    });
+    return entries.filter(entry => entry.isFile() && entry.name.endsWith(suffix))
+      .map(entry => [entry.name.slice(0, -suffix.length), `${dir}/${entry.name}`] as const);
+  }));
+  const files = new Map<string, string>();
+  for (const [id, relative] of groups.flat()) {
+    if (files.has(id)) throw new Error("Duplicate playbook ID.");
+    files.set(id, relative);
+  }
+  return files;
+}
+
+export async function containedPlaybook(repo: string, id: string, suffix = ".yaml") {
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) return;
+  const relative = (await playbookFiles(repo, suffix)).get(id);
+  return relative && containedFile(repo, relative);
+}
+
+export async function containedProfilePlaybook(repo: string, relative: string) {
+  const original = await containedFile(repo, relative);
+  if (original) return original;
+  const alias = movedAsset(relative);
+  if (alias?.endsWith(".yaml")) return containedFile(repo, alias);
+}
+
 export async function consolePlaybooks(repo: string) {
-  const files = await readdir(path.join(repo, "playbooks"));
-  const entries = await Promise.all(files.filter(file => file.endsWith(".console.yaml")).map(async file => {
-    const source = await containedFile(repo, `playbooks/${file}`);
+  const files = await playbookFiles(repo, ".console.yaml");
+  const entries = await Promise.all([...files].map(async ([name, relative]) => {
+    const source = await containedFile(repo, relative);
     if (!source) throw new Error("Invalid console playbook metadata path.");
-    return [id.parse(file.slice(0, -".console.yaml".length)), metadata.parse(parse(await readFile(source, "utf8")))] as const;
+    return [id.parse(name), metadata.parse(parse(await readFile(source, "utf8")))] as const;
   }));
   return new Map(entries);
 }

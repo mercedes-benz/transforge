@@ -1,0 +1,5 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+Extend the verified room renderer and simulation to all declared 10x3-tile rooms and levels; keep native NTSC output, build/serve and hooks. Include numeric level and 1-based room in the snapshot, and expose window.__LOAD_LEVEL__(n) to load that level's source start room, block and facing, reset ticks, and redraw. Follow decoded directed room links. Only in manual mode, expose window.__POSITION_ROOM__({level, room, block}) to place the hero in a source room on the loaded level without discarding switch state, and window.__CUT_ROOM__(direction) to call the same room-cut routine used by normal movement after its collision and boundary checks. Both hooks return the updated state, or null when no placement or cut applies. Do not implement exits or change switch state in this slice. Keep FRAMEADV.S RedBlockSure's C from below-left, B from left, D/A from current and foreground order, including movable layers, BlueSpec variants, clipping, masks and baselines. Preserve packed HGR composition; never infer phase from RGB.

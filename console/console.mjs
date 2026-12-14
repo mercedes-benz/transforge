@@ -2,41 +2,42 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { el } from "./detail.mjs";
+import { applyBranding } from "./branding.mjs";
 import { launcher } from "./onboarding.mjs";
+import { portfolioView, projectProgress, runOptions } from "./portfolio.mjs";
+import { projectOverview, resultsRoute, reviewRoute, telemetryPills } from "./project-status.mjs";
+import { setupHeader } from "./console-header.mjs";
+import { setupCapacity } from "./capacity.mjs";
+import { runUpdates } from "./run-updates.mjs";
 import { telemetryHeader } from "./operator.mjs";
 import { setupReadiness } from "./readiness.mjs";
-import { currentWorkspaceStep, stepHeading, stepRoute, workspaceRail, workspaceSteps } from "./workspace-steps.mjs";
-import { workspaceContent, workspaceInspector, workspaceTakeoverControl } from "./workspace-view.mjs";
+import { architectureViews, currentWorkspaceStep, findWorkspaceStep, operatorReviewStep, stepHeading, stepRoute, stepSubsteps, workspaceRail, workspaceSteps } from "./workspace-steps.mjs";
+import { architectureResults, workspaceContent, workspaceInspector, workspaceTakeoverControl } from "./workspace-view.mjs";
 import { signInVerified, updateSignInVerdict } from "./vnc.mjs";
 const doc = globalThis.document;
-const list = doc.querySelector("#runs");
-const filter = doc.querySelector("#filter");
 const notice = doc.querySelector("#notice");
 const target = doc.querySelector("#detail");
 const inspector = doc.querySelector("#run-inspector");
 const rail = doc.querySelector("#step-rail");
 const telemetry = doc.querySelector("#telemetry-content");
-const telemetryToggle = doc.querySelector("#telemetry-toggle");
-const runTitle = doc.querySelector("#run-title");
-const workflowKind = doc.querySelector("#workflow-kind");
 const runPicker = doc.querySelector("#active-run");
-const projectPicker = doc.querySelector("#active-project");
-const roadmapToggle = doc.querySelector("#roadmap-toggle");
+const notificationsMenu = doc.querySelector("#notifications-menu");
 const initial = new globalThis.URL(globalThis.location.href).searchParams;
 const initialRoute = stepRoute(globalThis.location.hash);
-let selected = initialRoute?.run ?? initial.get("run");
-let selectedStep = initialRoute?.step ?? initial.get("step");
+let selected = initialRoute?.run ?? initial.get("run"), selectedStep = initialRoute?.step ?? initial.get("step");
 let runs = [];
+let projects = [], project = initial.get("project") ?? "";
 let activeSummary;
-let evidence;
-let session;
+let evidence, session;
 const feedback = await import("./run-feedback.mjs").catch(() => undefined);
 const notices = feedback?.noticeHistory();
-let lastPanel = "";
-let lastRail = "";
-let busy = false;
+let lastPanel = "", lastRail = "";
+let busy = false, refreshPending = false, watchRun;
 let detailSequence = 0;
-
+const portfolio = doc.querySelector("#portfolio");
+const launchProject = id => doc.querySelector("#open-launcher").dispatchEvent(new globalThis.CustomEvent("launch-project", { detail: id }));
+const drawPortfolio = portfolioView(portfolio, () => ({ projects, runs, canLaunch: session?.canLaunch }), launchProject,
+  run => api(`/api/runs/${encodeURIComponent(run.id)}/summary`).then(projectProgress).catch(() => undefined));
 async function api(path, body) {
   const response = await globalThis.fetch(path, body && {
     method: "POST", headers: { "Content-Type": "application/json", "X-TF4-Console": "1" },
@@ -53,66 +54,56 @@ function message(text, failed = false) {
   notice.classList.toggle("notice-error", failed);
 }
 function renderList() {
-  const project = projectPicker.value;
-  const projects = [...new Set(runs.flatMap(run => run.project ?? []))].sort();
-  projectPicker.replaceChildren(Object.assign(el("option", "All projects"), { value: "" }),
-    ...projects.map(name => Object.assign(el("option", name), { value: name })));
-  projectPicker.value = projects.includes(project) ? project : "";
-  const scoped = projectPicker.value ? runs.filter(run => run.project === projectPicker.value) : runs;
-  const options = scoped.some(run => run.id === selected) || !selected ? scoped : [{ id: selected }, ...scoped];
-  runPicker.replaceChildren(...options.map(({ id }) => {
-    const option = el("option", id);
-    option.value = id;
-    return option;
-  }));
-  if (selected) runPicker.value = selected;
-  const query = filter.value.trim().toLowerCase();
-  const matches = scoped.filter(({ id, state }) => `${id} ${state}`.toLowerCase().includes(query));
-  list.replaceChildren(...matches.map(({ id, state }) => {
-    const button = el("button");
-    button.setAttribute("aria-current", selected === id ? "true" : "false");
-    button.append(el("strong", id), el("br"), el("small", state));
-    button.addEventListener("click", () => void choose(id));
-    return button;
-  }));
+  runOptions({ runs, project, selected, runPicker });
+  portfolio.hidden = Boolean(project || selected);
+  if (!selected || activeSummary?.id !== selected) projectOverview(doc, { project: projects.find(row => row.id === project), selected, session });
+  if (!portfolio.hidden) drawPortfolio();
 }
-
 function renderStep(force) {
   if (!activeSummary || !evidence) return;
   const summary = activeSummary;
-  runTitle.textContent = summary.id;
-  workflowKind.textContent = [summary.workflow, summary.playbookId].filter(Boolean).join(" · ") || "Recorded evidence";
-  const steps = workspaceSteps(summary, evidence.workflow?.steps, evidence.architecture);
-  const current = currentWorkspaceStep(steps, summary);
-  const step = steps.find(item => item.id === selectedStep) ??
-    steps.find(item => item.source === selectedStep && item.id === current?.id) ??
-    steps.find(item => item.source === selectedStep) ?? current;
+  const steps = workspaceSteps(summary, evidence), architecture = architectureViews(evidence.architecture);
+  const current = currentWorkspaceStep(steps, summary), reviewStep = operatorReviewStep(steps, current);
+  const reviewing = selectedStep === reviewRoute && summary.runStatus === "waiting_operator_decisions";
+  const results = selectedStep === resultsRoute;
+  const step = results ? undefined : findWorkspaceStep([...steps, ...architecture], reviewing ? reviewStep : selectedStep) ?? current;
+  projectOverview(doc, { project: projects.find(row => row.id === project), selected, session, summary, steps, step, current,
+    notice: feedback?.runNotice(summary, current?.id, reviewStep), reviewStep, reviewing, results });
   if (feedback) {
-    notices.record(summary.id, feedback.runNotice(summary, current?.id));
-    feedback.renderNoticeBar(doc.querySelector("#run-notifications"), notices, summary.id);
+    notices.record(summary.id, feedback.runNotice(summary, current?.id, reviewStep));
+    feedback.renderNotifications(notificationsMenu, notices, summary.id);
   }
-  const existingProgress = target.querySelector(".run-progress");
-  if (step && existingProgress) feedback?.renderRunProgress(existingProgress, summary, steps, step);
+  const percentage = step && feedback?.stepPercentage(summary.progress, step);
+  const existingProgress = target.querySelector(".step-ring");
+  if (existingProgress && step?.id === target.dataset.step && target.dataset.run === summary.id) feedback?.renderStepProgress(existingProgress, percentage);
   const railKey = JSON.stringify([steps, step?.id, summary.id]);
   if (railKey !== lastRail) {
+    const submenuOpen = lastRail && rail.querySelector('[aria-current="step"]')?.dataset.step === step?.id
+      ? rail.querySelector(".sidebar-substeps")?.open : undefined;
     lastRail = railKey;
-    const entries = workspaceRail(summary.id, steps, step?.id, hash => {
-      if (hash !== globalThis.location.hash) globalThis.location.hash = hash;
-      if (roadmapToggle.getAttribute("aria-expanded") === "true") roadmapToggle.click();
-    });
+    const chooseStep = hash => { if (hash !== globalThis.location.hash) globalThis.location.hash = hash; };
+    const entries = workspaceRail(summary.id, steps, step?.id, chooseStep);
     rail.replaceChildren(...(entries.length ? entries : [el("p", "No step metadata recorded for this workflow.")]));
+    const submenu = rail.querySelector(".sidebar-substeps");
+    if (submenu && submenuOpen !== undefined) submenu.open = submenuOpen;
   }
-  const key = JSON.stringify([summary.id, summary.stateVersion, summary.availableActions, summary.workspaceTakeoverAvailable,
+  const nfrAvailable = step?.id === "nfr" ? String(Boolean(summary.nfrContractAvailable)) : "";
+  const actionGate = step?.phase === "action" ? summary.runStatus : "";
+  const key = JSON.stringify([summary.id, summary.stateVersion, summary.availableActions, summary.workspaceTakeoverAvailable, nfrAvailable,
     summary.workspaceTakeoverWarning, summary.workspaceTakeoverDenial, summary.workspaceEditor, summary.vncAvailable,
-    summary.vncRecovering, Boolean(summary.legacySignIn?.probe), summary.parityEngines, summary.failureMessage, evidence.architecture, step?.id]);
+    summary.vncRecovering, Boolean(summary.legacySignIn?.probe), summary.parityEngines, summary.failureMessage, evidence.architecture,
+    evidence.architectureReports, step, actionGate, reviewing, results]);
   updateSignInVerdict(target.dataset.run === summary.id && target.querySelector(".signin-verdict"), summary.legacySignIn,
     signInVerified(summary));
-  if (!force && (key === lastPanel || (!summary.failureMessage && step?.id !== "signin" && summary.runStatus !== "ready" && summary.id === target.dataset.run &&
-    step?.id === target.dataset.step && target.dataset.workspaceEditor === (summary.workspaceEditor?.state ?? "") &&
+  if (!force && (key === lastPanel || (!summary.failureMessage && step?.id !== "auth" && summary.runStatus !== "ready" && summary.id === target.dataset.run &&
+    step?.id === target.dataset.step && target.dataset.actionGate === actionGate &&
+    target.dataset.nfrAvailable === nfrAvailable && target.dataset.workspaceEditor === (summary.workspaceEditor?.state ?? "") &&
     target.dataset.vncRecovering === String(Boolean(summary.vncRecovering)) && (target.contains(doc.activeElement) || target.querySelector("details[open]") ||
       inspector.contains(doc.activeElement) || inspector.querySelector(".vnc-panel[open]"))))) return;
   target.dataset.run = summary.id;
   target.dataset.step = step?.id ?? "";
+  target.dataset.actionGate = actionGate;
+  target.dataset.nfrAvailable = nfrAvailable;
   target.dataset.vncRecovering = String(Boolean(summary.vncRecovering));
   target.dataset.workspaceEditor = summary.workspaceEditor?.state ?? "";
   lastPanel = key;
@@ -127,7 +118,8 @@ function renderStep(force) {
     try {
       const { id } = await api(`${root}/${action}`, { stateVersion });
       message(action === "attest-sign-in" ? "Sign-in rechecked." :
-        `${{ retry: "Retry", promote: "Promotion", resume: "Resume", "source-only": "Source-only conversion" }[action]} queued for ${id}.`);
+        `${{ retry: "Retry", "retry-failed-step": "Retry from failed step", promote: "Promotion", resume: "Resume",
+          "source-only": "Source-only conversion" }[action]} queued for ${id}.`);
       if (summary.id !== selected) return;
       if (id !== selected) await choose(id);
       else if (action === "attest-sign-in") await renderDetail(false);
@@ -147,10 +139,13 @@ function renderStep(force) {
       if (error.status === 409) await renderDetail(true).catch(() => {});
     }
   };
-  const content = workspaceContent({ step, current, summary, evidence, session, api, saved, approve, act });
-  const heading = step && stepHeading(step, steps.indexOf(step), steps.length);
-  const progress = feedback && step && el("section", undefined, "run-progress");
-  if (progress) feedback.renderRunProgress(progress, summary, steps, step);
+  const content = results ? architectureResults(evidence) :
+    workspaceContent({ step, current, reviewStep, summary, evidence, session, api, saved, approve, act, reviewing });
+  if (content && step?.phase === "action") Object.assign(content, { id: "step-action", tabIndex: -1 });
+  const ring = !reviewing && step && feedback && el("div", undefined, "step-ring");
+  if (ring) feedback.renderStepProgress(ring, percentage);
+  const heading = !reviewing && step && stepHeading(step, steps.indexOf(step), steps.length, ring);
+  const substeps = !reviewing && step && stepSubsteps(summary.id, step);
   const failure = summary.failureMessage && el("p", summary.failureMessage);
   if (failure) failure.setAttribute("role", "alert");
   const takeover = workspaceTakeoverControl(summary, async requestId => {
@@ -166,9 +161,10 @@ function renderStep(force) {
       if (summary.id === selected) await saved();
     } catch (error) { if (summary.id === selected) message(error.message, true); }
   });
-  target.replaceChildren(...[heading, failure, progress, takeover, content].filter(Boolean));
+  target.replaceChildren(...[heading, failure, substeps, takeover, content].filter(Boolean));
   const open = new Set([...inspector.querySelectorAll("details[open]")].map(item => item.className));
-  inspector.replaceChildren(...workspaceInspector(summary, evidence, step, session, act, open));
+  if (results) open.add("run-evidence");
+  inspector.replaceChildren(...(reviewing ? [] : workspaceInspector(summary, evidence, step, session, act, open)));
 }
 async function renderDetail(force) {
   if (!selected) return;
@@ -180,11 +176,12 @@ async function renderDetail(force) {
   const data = force || activeSummary?.id !== id || activeSummary.stateVersion !== summary.stateVersion ? await api(root) : evidence;
   if (seq !== detailSequence) return;
   activeSummary = summary;
+  watchRun?.(summary.transitionVersion ? id : null);
   evidence = data;
   const expanded = telemetry.querySelector("details")?.open;
-  telemetryToggle.textContent = `${summary.runStatus.replace(/[-_]/g, " ")} · Telemetry`;
   if (!telemetry.contains(doc.activeElement) || force)
     telemetry.replaceChildren(telemetryHeader(summary.telemetry, summary.runStatus, data.turns, expanded, summary.egressIsolation));
+  telemetryPills(doc.querySelector("#telemetry-pills"), summary);
   renderStep(force);
 }
 function setRunRoute(id) {
@@ -195,12 +192,12 @@ function setRunRoute(id) {
   url.hash = "";
   globalThis.history.replaceState(null, "", url);
 }
-
 async function choose(id, route) {
   if (!id) return;
   selected = id;
+  watchRun?.(null);
   const run = runs.find(row => row.id === id);
-  if (projectPicker.value && run?.project !== projectPicker.value) projectPicker.value = "";
+  project = run?.project ?? project;
   if (route) selectedStep = route.step;
   else setRunRoute(id);
   renderList();
@@ -214,49 +211,30 @@ globalThis.addEventListener("hashchange", () => {
   if (id !== selected) return void choose(id, route);
   selectedStep = route?.step ?? query.get("step");
   renderStep(true);
-  target.querySelector(".step-header h2")?.focus();
+  (target.querySelector(".step-header h2") ?? doc.querySelector("#run-title")).focus();
 });
-
 async function refresh() {
-  if (busy) return;
+  if (busy) { refreshPending = true; return; }
   busy = true;
   try {
     const next = await api("/api/runs");
     if (JSON.stringify(runs) !== JSON.stringify(next)) {
       runs = next;
+      project ||= runs.find(row => row.id === selected)?.project ?? "";
       renderList();
-    }
-    if (!selected && runs.length) await choose(runs[0].id);
+    } else if (!portfolio.hidden) drawPortfolio.refreshProgress();
+    const latest = project && runs.find(row => row.project === project);
+    if (!selected && latest) await choose(latest.id);
     else await renderDetail(false);
-    if (!runs.length) message("No runs have been recorded yet.");
+    if (!selected && project) message("No runs have been recorded for this project.");
   } catch (error) { message(error.message, true); }
-  finally { busy = false; }
+  finally { busy = false; if (refreshPending) { refreshPending = false; void refresh(); } }
 }
 
-filter.addEventListener("input", renderList);
 runPicker.addEventListener("change", () => void choose(runPicker.value));
-projectPicker.addEventListener("change", () => {
-  const first = runs.find(run => run.project === projectPicker.value);
-  if (first && !runs.some(run => run.id === selected && run.project === first.project)) void choose(first.id);
-  else renderList();
-});
-roadmapToggle.addEventListener("click", () => {
-  const open = roadmapToggle.getAttribute("aria-expanded") !== "true";
-  roadmapToggle.setAttribute("aria-expanded", String(open));
-  doc.querySelector("#workspace-navigation").classList.toggle("sidebar-expanded", open);
-});
-doc.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  if (telemetry.parentElement.open) {
-    telemetry.parentElement.open = false;
-    telemetryToggle.focus();
-  } else if (roadmapToggle.getAttribute("aria-expanded") === "true") {
-    roadmapToggle.click();
-    roadmapToggle.focus();
-  }
-});
+doc.querySelector("#new-project-run").addEventListener("click", () => launchProject(project));
 async function connect() {
-  session = await api("/api/session");
+  [session] = await Promise.all([api("/api/session"), applyBranding(api)]);
   const login = doc.querySelector("#login-status");
   if (!session.user) {
     login.textContent = session.mode === "oidc" ? (initial.has("signin") ? "Sign-in could not be completed. Please try again." :
@@ -269,28 +247,26 @@ async function connect() {
     }
     return;
   }
-  doc.querySelector("#session-badge").textContent = `${session.user.name} · ${session.user.role} · ${session.mode === "oidc" ? "SSO" : session.mode}`;
-  const logout = doc.querySelector("#sign-out");
-  logout.hidden = session.mode !== "oidc";
-  logout.addEventListener("click", async () => {
-    try {
-      const response = await globalThis.fetch("/auth/logout", { method: "POST", headers: { "X-TF4-Console": "1" } });
-      if (!response.ok) throw new Error("Sign-out failed.");
-      globalThis.location.replace("/");
-    } catch (error) { message(error.message, true); }
-  });
+  setupHeader(doc, session, message);
+  setupCapacity(doc, api);
+  telemetryPills(doc.querySelector("#telemetry-pills"), {});
+  feedback?.renderNotifications(notificationsMenu, notices);
   doc.querySelector("#login").hidden = true;
   doc.querySelector("#workspace").hidden = false;
-  if (session.user.role === "admin") setupReadiness(doc, api, () => projectPicker.value);
-  launcher({ api, session, async started(id, error) {
+  if (session.user.role === "admin") setupReadiness(doc, api, () => project);
+  launcher({ api, session, project: () => project, async started(id, error) {
     if (error) return message(error.message, true);
     message("Run started.");
+    projects = await api("/api/projects");
     await choose(id);
     await refresh();
   } });
+  projects = await api("/api/projects");
+  if (!projects.some(item => item.id === project)) project = "";
+  renderList();
   message("");
+  watchRun = runUpdates(refresh);
   await refresh();
-  globalThis.setInterval(refresh, 15_000);
 }
 try { await connect(); }
 catch (error) {

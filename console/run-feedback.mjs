@@ -10,7 +10,6 @@ const gates = {
   resuming_legacy: ["Resume accepted. Waiting for the workflow to continue.", "signin"],
   waiting_source_only: ["Source-only confirmation required", "signin"],
   waiting_nfr_contract: ["NFR contract approval required", "nfr"],
-  waiting_operator_decisions: ["Operator decisions required", "crawl"],
   waiting_replay_allowlist: ["Crawl approval required", "crawl"],
   waiting_replay_manifest: ["Replay mapping approval required", "replay"],
   waiting_mutation_approval: ["Mutation review required", "parity"],
@@ -18,7 +17,7 @@ const gates = {
 };
 
 /** Run Notice. */
-export function runNotice(summary, current) {
+export function runNotice(summary, current, reviewStep = current) {
   if (summary.waiting) {
     const { position, active, reason } = summary.waiting;
     const message = reason === "capacity" ? `Waiting for ${active} other ${active === 1 ? "project" : "projects"} to finish` :
@@ -33,6 +32,9 @@ export function runNotice(summary, current) {
   } else if (summary.availableActions?.includes("promote")) {
     event = "promote";
     notice = ["Candidate promotion is available for review", "publish"];
+  } else if (summary.runStatus === "waiting_operator_decisions") {
+    event = summary.runStatus;
+    notice = ["Operator decisions required", reviewStep];
   } else if (gates[summary.runStatus]) {
     event = summary.runStatus;
     notice = gates[event];
@@ -77,87 +79,83 @@ const noticeLink = item => {
 };
 
 /** Render Notice Bar. */
-export function renderNoticeBar(node, history, run) {
+export function renderNotifications(menu, history, run) {
+  const node = menu.querySelector("#run-notifications");
   const current = history.active(run);
   const entries = history.entries();
   const key = JSON.stringify([run, current, entries]);
   if (node.dataset.key === key) return;
   node.dataset.key = key;
-  const open = Boolean(node.querySelector("details")?.open);
+  menu.querySelector("summary").setAttribute("aria-label", `Notifications (${entries.length})`);
+  const count = menu.querySelector(".notification-count");
+  count.textContent = String(entries.length);
+  count.hidden = entries.length === 0;
   const message = el("div", undefined, "run-notice-message");
   message.setAttribute("aria-live", "polite");
   if (current) {
     const dismiss = el("button", "Dismiss");
     dismiss.type = "button";
-    dismiss.addEventListener("click", () => { history.dismiss(current.id); renderNoticeBar(node, history, run); });
+    dismiss.addEventListener("click", () => {
+      history.dismiss(current.id);
+      renderNotifications(menu, history, run);
+      menu.querySelector("summary").focus();
+    });
     message.append(noticeLink(current), dismiss);
   } else message.append(el("span", "No active notices"));
-  const details = el("details");
-  details.open = open;
   const list = el("ul");
   for (const item of entries) {
     const row = el("li");
     row.append(noticeLink(item), el("small", `${item.run}${item.at ? " · " + new Date(item.at).toLocaleTimeString() : ""}`));
     list.append(row);
   }
-  details.append(el("summary", `Notification history (${entries.length})`), list);
-  node.replaceChildren(message, details);
-  node.hidden = false;
+  node.replaceChildren(message, el("strong", `Notification history (${entries.length})`), list);
 }
 
 const countLabel = (count, total, label) => `${count}${total === undefined ? "" : "/" + total} ${label}`;
-const clock = value => value ? new Date(value).toLocaleTimeString() : "—";
-const elapsed = value => {
-  const seconds = Math.max(0, Math.floor(value / 1000));
-  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
-  return `${hours ? hours + "h " : ""}${minutes ? minutes + "m " : ""}${seconds % 60}s`;
-};
 /** Returns progress Details. */
 export function progressDetails(progress, step) {
-  if (step === "crawl" && progress.crawl) {
+  if (step === "replay" && progress.crawl) {
     const { discovered, visited, frontier, blockedMutations, at } = progress.crawl;
     return { text: `${discovered} discovered · ${visited} visited · ${frontier} in frontier · ${blockedMutations} blocked mutations`, at };
   }
-  if (step === "generate" && progress.generation) {
+  if (step === "convert" && progress.generation) {
     const { slices, waves, slicesTotal, wavesTotal, at } = progress.generation;
     return { value: slices, total: slicesTotal, text: [countLabel(slices, slicesTotal, "slices completed"),
       countLabel(waves, wavesTotal, "waves completed")].join(" · "), at };
   }
-  if (step === "parity" && progress.parity) {
+  if (step === "validate" && progress.parity) {
     const { passed, total } = progress.parity;
     return { value: passed, total, text: countLabel(passed, total, "checks passed") };
   }
   return {};
 }
 
-function bar(label, value, total, text, status) {
-  const row = el("div", undefined, "run-progress-row");
-  const meter = el("progress");
-  meter.setAttribute("aria-label", label);
-  if (total > 0 && value <= total) { meter.max = total; meter.value = value; }
-  else if (status) meter.value = 0;
-  row.append(el("strong", label), meter, el("span", [text, status].filter(Boolean).join(" · ")));
-  return row;
+export function stepPercentage(progress, step) {
+  if (step.phase === "done") return 100;
+  if (step.phase === "locked" || step.phase === "evidence" || step.phase === "deferred") return null;
+  const { value, total } = progressDetails(progress ?? {}, step.id);
+  if (total > 0 && value >= 0 && value <= total) return Math.round(100 * value / total);
+  const rows = (step.substeps ?? []).filter(row => !row.evidence);
+  return rows.length ? Math.round(100 * rows.filter(row => row.phase === "done").length / rows.length) : null;
 }
 
-/** Render Run Progress. */
-export function renderRunProgress(node, summary, steps, step, now = Date.now()) {
-  steps = steps.filter(item => item.phase !== "evidence");
-  const data = summary.progress ?? {};
-  const detail = progressDetails(data, step.id);
-  const states = { done: "Complete", locked: "Not started", deferred: "Deferred", evidence: "Not a gate" };
-  const status = data.stopped ? "Stopped" : data.failed ? "Failed" : "";
-  const stepStatus = states[step.phase] ?? (step.phase === "blocked" ? status || "Failed" : "");
-  const terminal = data.finished ?? (status && data.updated);
-  const finished = steps.filter(item => item.phase === "done").length;
-  const timing = `Elapsed: ${data.started ? elapsed((terminal ? Number(new Date(terminal)) : now) - data.started) : "—"} · Last updated: ${clock(detail.at ?? data.updated)}`;
-  const key = JSON.stringify([summary.id, step.id, detail, finished, steps.length, status, stepStatus, timing]);
-  if (node.dataset.key === key) return;
-  node.dataset.key = key;
-  node.dataset.state = status.toLowerCase();
-  node.replaceChildren(
-    bar("Run progress", finished, steps.length, countLabel(finished, steps.length, "steps complete"), status),
-    bar("Step progress", detail.value ?? (step.phase === "done" ? 1 : undefined), detail.total ?? (step.phase === "done" ? 1 : undefined),
-      detail.text ?? (step.phase === "active" && !status ? "No measured total yet" : undefined), stepStatus),
-    el("small", timing));
+export function renderStepProgress(node, value) {
+  const label = value === null ? "Step progress not measured" : "Step progress";
+  if (node.getAttribute("aria-label") === label && node.getAttribute("aria-valuenow") === (value === null ? null : String(value))) return;
+  node.setAttribute("role", "progressbar");
+  node.setAttribute("aria-label", label);
+  if (value === null) node.removeAttribute("aria-valuenow");
+  else node.setAttribute("aria-valuenow", String(value));
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = globalThis.document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 40 40");
+  svg.setAttribute("aria-hidden", "true");
+  for (const className of ["ring-track", "ring-value"]) {
+    const circle = globalThis.document.createElementNS(ns, "circle");
+    for (const [key, item] of Object.entries({ cx: "20", cy: "20", r: "16", pathLength: "100", class: className }))
+      circle.setAttribute(key, item);
+    if (className === "ring-value") circle.setAttribute("stroke-dasharray", `${value ?? 0} 100`);
+    svg.append(circle);
+  }
+  node.replaceChildren(svg, el("span", value === null ? "—" : `${value}%`));
 }

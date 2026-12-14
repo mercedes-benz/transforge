@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+# Import into the existing tenant catalog project's architecture field.
+project: bookstack
+sourceCommit: 3bec014aa7144edf69c79f95ca96bc3941da45c6
+architecture:
+  requirements:
+    - id: spring-boot-runtime
+      rationale: >-
+        Inferred dependency constraint from the Laravel playbook's Java 21 and Spring
+        Boot 4.0.10 target and the frozen authenticated Books action. Checks the
+        resolved Boot runtime, not the JDK, starter choice, or route behavior.
+      dependencies: ["org.springframework.boot:spring-boot:4.0.10"]
+    - id: react-books-screen
+      rationale: >-
+        Inferred dependency constraint for the frozen Books screen bound at /books.
+        The playbook selects React 18.3.1; the architecture gate checks package
+        presence only, not npm versions or rendered parity.
+      dependencies: [react, react-dom]
+    - id: postgresql-baseline
+      rationale: >-
+        Inferred JDBC constraint from the frozen relational schema and the playbook's
+        PostgreSQL target. The verifier supplies datasource settings at runtime;
+        this row does not assert that the migration, baseline, or access controls passed.
+      dependencies: [postgresql]
+      configKeys: [spring.datasource.url, spring.datasource.username, spring.datasource.password]

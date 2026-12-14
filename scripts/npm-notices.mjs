@@ -5,6 +5,7 @@ import { join, relative, resolve } from "node:path";
 import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
 import { exceptions } from "./npm-copyright-exceptions.mjs";
+import { checkLicenseTexts } from "./npm-license-texts.mjs";
 
 const packagePath = /^(?:node_modules\/(?:@[\w.-]+\/)?[\w.-]+\/)*node_modules\/(?:@[\w.-]+\/)?[\w.-]+$/;
 const noticeFile = /^(?:copying|copyright|licen[sc]e|notice)(?:[._-]|$)/i;
@@ -108,8 +109,9 @@ function markdown(notices) {
     "# Third-party notices",
     "",
     "License and copyright evidence for root npm packages installed on Linux x64. Other",
-    "platforms and distributions may include different packages. Run `npm run --silent",
-    "notices:npm` to review the full shipped license text and evidence on your platform.",
+    "platforms and distributions may include different packages. See",
+    "[Third-party license texts](THIRD-PARTY-LICENSES.md) for the full standard terms.",
+    "Run `npm run --silent notices:npm` for the evidence shipped with each installed package.",
     "",
     "| Package | License | Copyright evidence |",
     "| --- | --- | --- |",
@@ -122,6 +124,7 @@ if (process.argv[1] && relative(resolve(process.argv[1]), fileURLToPath(import.m
   try {
     const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
     const notices = collectEntries(root);
+    checkLicenseTexts(root, notices.map(({ declared }) => declared));
     process.stdout.write(process.argv[2] === "--markdown" ? markdown(notices) :
       `License notices for installed npm dependencies\n\n${notices.map(({ entry }) => entry).join("\n\n")}\n`);
     process.stderr.write(`Checked license and copyright evidence for ${notices.length} npm package versions.\n`);

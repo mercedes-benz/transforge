@@ -10,8 +10,16 @@ RUN CGO_ENABLED=0 go build -mod=readonly -trimpath \
     -o /out/kubectl .
 FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS verifier-tools
 ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOBIN=/out
-RUN go install -trimpath github.com/regclient/regclient/cmd/regctl@v0.12.0 \
-    && go install -trimpath github.com/sigstore/cosign/v3/cmd/cosign@v3.1.6
+RUN go install -trimpath github.com/regclient/regclient/cmd/regctl@v0.12.0
+WORKDIR /src/cosign
+# CVE-2026-116591: drop the override when the pinned Cosign release includes the fix.
+RUN go mod download github.com/sigstore/cosign/v3@v3.1.6 \
+    && cp -R "$(go env GOMODCACHE)/github.com/sigstore/cosign/v3@v3.1.6/." . \
+    && chmod u+w go.mod go.sum \
+    && go mod edit -replace=github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
+    && go mod download github.com/klauspost/compress@v1.20.2 \
+    && go build -mod=readonly -trimpath -o /out/cosign ./cmd/cosign \
+    && go version -m /out/cosign | grep -E '=>[[:space:]]+github\.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]'
 FROM node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6 AS dependencies
 WORKDIR /app
 COPY images/shared/upgrade-npm.sh /tmp/upgrade-npm.sh
@@ -32,6 +40,8 @@ COPY package.json ./
 COPY src ./src
 COPY modules ./modules
 COPY images/shared/look-and-feel.mjs images/shared/enterprise-build.mjs ./images/shared/
+COPY images/shared/parity-spider.mjs images/shared/legacy-replay-network.mjs ./images/shared/
+COPY images/shared/context-manifest.mjs images/shared/contract.mjs ./images/shared/
 COPY console ./console
 COPY agents ./agents
 COPY playbooks ./playbooks

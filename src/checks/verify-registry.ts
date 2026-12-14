@@ -58,6 +58,23 @@ export async function publishVerifierImage(registry: string, candidateSha: strin
   }
 }
 
+export type SignatureFailure = "registry-unauthorized" | "signature-missing" | "signature-mismatch" | "unavailable";
+
+/** Reports a verifier image whose signature could not be established. */
+export class VerifierImageSignatureError extends Error {
+  constructor(readonly image: string, readonly reason: SignatureFailure = "unavailable") {
+    super("The AKS verifier image did not have a verified TF4 signature.");
+  }
+}
+
+/** Classifies cosign output into a safe reason without retaining the raw text. */
+export function classifySignatureFailure(output: string): SignatureFailure {
+  if (/\b(UNAUTHORIZED|DENIED)\b|authentication required/.test(output)) return "registry-unauthorized";
+  if (/no signatures found/i.test(output)) return "signature-missing";
+  if (/no matching signatures|invalid signature|signature mismatch/i.test(output)) return "signature-mismatch";
+  return "unavailable";
+}
+
 /** Requires a trusted signature before running an AKS verifier image. */
 export async function verifyRegistrySignature(registry: string, image: string,
   key = process.env.TF4_VERIFY_COSIGN_PUBLIC_KEY, execute: Command = command) {
@@ -66,7 +83,9 @@ export async function verifyRegistrySignature(registry: string, image: string,
       !key || !absolutePath.safeParse(key).success) throw new Error("Expected a TF4 ACR image digest and trusted Cosign public key.");
   try {
     await execute("cosign", ["verify", "--key", key, "--insecure-ignore-tlog=true", image]);
-  } catch {
-    throw new Error("The AKS verifier image did not have a verified TF4 signature.");
+  } catch (error) {
+    const { stderr, message } = error as { stderr?: unknown; message?: unknown };
+    const output = [stderr, message].filter((part): part is string => typeof part === "string").join("\n");
+    throw new VerifierImageSignatureError(image, classifySignatureFailure(output));
   }
 }

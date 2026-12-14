@@ -44,6 +44,7 @@ cd -- "$snapshot"
 
 test -f LICENSE
 test -f THIRD-PARTY-NOTICES.md
+test -f THIRD-PARTY-LICENSES.md
 TF4_PUBLICATION_ROOT="$snapshot" node --experimental-strip-types --test "$internal/tests/publication-scan.test.ts"
 "${GITLEAKS_BIN:-gitleaks}" dir --redact --no-banner -- "$snapshot"
 

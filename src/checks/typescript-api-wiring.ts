@@ -71,12 +71,15 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
     if (declaration && ts.isVariableDeclaration(declaration)) return declaration.initializer;
     return declaration;
   }
+  const hookCall = (node: ts.Expression, name: string) => ts.isCallExpression(node) && (
+    (ts.isIdentifier(node.expression) && node.expression.text === name) ||
+    (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === name));
   function reaches(symbol: ts.Symbol, sink: (call: ts.CallExpression, called: ts.Symbol | undefined) => boolean, visited: Set<ts.Symbol>): boolean {
     const declaration = callable(symbol);
     if (!declaration || visited.has(symbol) || invalidFiles.has(declaration.getSourceFile().fileName)) return false;
     if (!ts.isFunctionDeclaration(declaration) && !ts.isArrowFunction(declaration) && !ts.isFunctionExpression(declaration)) return false;
     visited.add(symbol);
-    const results = new Set<ts.Symbol>();
+    const results = new Set<ts.Symbol>(), setters = new Map<ts.Symbol, ts.Symbol>();
     const visit = (node: ts.Node): boolean => {
       if (ts.isIdentifier(node)) {
         const returned = checker.getSymbolAtLocation(node);
@@ -85,12 +88,34 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
       if (ts.isCallExpression(node)) {
         const called = resolve(checker.getSymbolAtLocation(node.expression));
         if (sink(node, called) || called && reaches(called, sink, visited)) return true;
+        return node.arguments.some(arg => visit(arg));
       }
-      if (ts.isParenthesizedExpression(node) || ts.isAwaitExpression(node)) return visit(node.expression);
-      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) || ts.isJsxOpeningElement(node) ||
+      if (ts.isParenthesizedExpression(node) || ts.isAwaitExpression(node) ||
+        ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return visit(node.expression);
+      if (ts.isBinaryExpression(node) || ts.isConditionalExpression(node) || ts.isSpreadElement(node) ||
+        ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) || ts.isJsxOpeningElement(node) ||
         ts.isJsxAttributes(node) || ts.isJsxAttribute(node) || ts.isJsxExpression(node))
         return ts.forEachChild(node, child => visit(child) || undefined) ?? false;
       return false;
+    };
+    const inspectEffect = (node: ts.Node) => {
+      if (ts.isCallExpression(node)) {
+        const called = resolve(checker.getSymbolAtLocation(node.expression));
+        const target = called && setters.get(called);
+        if (target && node.arguments[0] && visit(node.arguments[0])) results.add(target);
+        if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "then" &&
+          visit(node.expression.expression) && node.arguments[0]) {
+          const cb = node.arguments[0];
+          if (ts.isIdentifier(cb)) {
+            const state = setters.get(resolve(checker.getSymbolAtLocation(cb))!);
+            if (state) results.add(state);
+          } else if ((ts.isArrowFunction(cb) || ts.isFunctionExpression(cb)) && cb.parameters[0] && ts.isIdentifier(cb.parameters[0].name)) {
+            const param = checker.getSymbolAtLocation(cb.parameters[0].name);
+            if (param) results.add(param);
+          }
+        }
+      }
+      ts.forEachChild(node, inspectEffect);
     };
     if (!declaration.body) return false;
     if (!ts.isBlock(declaration.body)) return visit(declaration.body);
@@ -99,19 +124,36 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
       if (ts.isThrowStatement(statement)) return false;
       if (ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) {
         for (const item of statement.declarationList.declarations) {
+          if (ts.isArrayBindingPattern(item.name) && item.initializer && hookCall(item.initializer, "useState")) {
+            const [first, second] = item.name.elements;
+            if (first && second && ts.isBindingElement(first) && ts.isBindingElement(second) &&
+              ts.isIdentifier(first.name) && ts.isIdentifier(second.name)) {
+              const state = checker.getSymbolAtLocation(first.name), setter = checker.getSymbolAtLocation(second.name);
+              if (state && setter) setters.set(setter, state);
+            }
+          }
           if (!ts.isIdentifier(item.name) || !item.initializer || !visit(item.initializer)) continue;
           const binding = checker.getSymbolAtLocation(item.name);
           if (binding) results.add(binding);
         }
       }
+      if (ts.isExpressionStatement(statement) && hookCall(statement.expression, "useEffect") &&
+        ts.isCallExpression(statement.expression) && statement.expression.arguments[0])
+        inspectEffect(statement.expression.arguments[0]);
       if (!ts.isVariableStatement(statement) && !ts.isExpressionStatement(statement) && !ts.isFunctionDeclaration(statement)) return false;
     }
     return false;
   }
+  const routeMatches = (url: ts.Expression, route?: string) => {
+    const text = ts.isStringLiteralLike(url) ? url.text :
+      ts.isBinaryExpression(url) && url.operatorToken.kind === ts.SyntaxKind.PlusToken && ts.isStringLiteralLike(url.left) ? url.left.text :
+      ts.isTemplateExpression(url) ? url.head.text.replace(/\?.*$/, "") : undefined;
+    return text !== undefined && (route !== undefined ? text === route || text === route.replace(/^\//, "") : /^\/(?![/\\])/.test(text));
+  };
   const network = (route?: string) => (call: ts.CallExpression, called: ts.Symbol | undefined) => {
     const url = call.arguments[0];
     return !called && ts.isIdentifier(call.expression) && call.expression.text === "fetch" &&
-      url !== undefined && ts.isStringLiteralLike(url) && (route !== undefined ? route === url.text : /^\/(?![/\\])/.test(url.text));
+      url !== undefined && routeMatches(url, route);
   };
   function guardedResponse(symbol: ts.Symbol, route?: string) {
     const declaration = callable(symbol);

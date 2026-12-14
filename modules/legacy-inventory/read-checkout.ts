@@ -5,18 +5,22 @@ import { execFile } from "node:child_process";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { extractLegacyInventory, type InventoryOptions, type Source } from "./index.ts";
+import { extractLegacyInventory, type InventoryOptions, type LegacyInventory, type Source } from "./index.ts";
+import { extractDotnetInventory } from "./dotnet-inventory.ts";
+import { extractLaravelInventory } from "./laravel-inventory.ts";
 
 /** Reads and inventories supported files tracked in a legacy checkout. */
-export async function readLegacyInventory(root: string, options: InventoryOptions) {
+export async function readLegacyInventory(root: string, options: InventoryOptions): Promise<LegacyInventory> {
   const checkout = await realpath(root);
   const { stdout } = await promisify(execFile)("git", ["-C", checkout, "ls-files", "-z"], { maxBuffer: 16 * 1024 * 1024 });
   const files = [...new Set(stdout.split("\0").filter(Boolean).sort())];
   const sources: Source[] = [];
   const exchange = options.fileExchangePaths && new RegExp(options.fileExchangePaths.source, options.fileExchangePaths.flags.replace(/[gy]/g, ""));
   for (const file of files) {
-    if (!/\.(?:java|jsp|jspx|xml|properties|props|cron|sh|bat|cmd)$/i.test(file) &&
-      !/(?:^|\/)crontab$/i.test(file) && !exchange?.test(file)) continue;
+    const supported = options.adapter === "dotnet" ? /(?:\.(?:cs|cshtml|csproj|sln|svc|asax|config|xml|resx)|(?:^|\/)\.gitmodules)$/i.test(file) || exchange?.test(file) :
+      options.adapter === "laravel" ? /(?:\.php|(?:^|\/)composer\.json)$/i.test(file) :
+      /\.(?:java|jsp|jspx|xml|properties|props|cron|sh|bat|cmd)$/i.test(file) || /(?:^|\/)crontab$/i.test(file) || exchange?.test(file);
+    if (!supported) continue;
     const local = path.resolve(checkout, file);
     if (!local.startsWith(checkout + path.sep)) throw new Error("Source inventory path escaped the checkout.");
     const stat = await lstat(local);
@@ -29,5 +33,17 @@ export async function readLegacyInventory(root: string, options: InventoryOption
       sources.push({ path: file, text: new TextDecoder("shift_jis").decode(bytes), encoding: "shift_jis" });
     }
   }
-  return extractLegacyInventory(sources, options, files);
+  if (options.adapter === "dotnet") return extractDotnetInventory(sources, files, { ...options, submodules: await submodules(checkout, sources) });
+  return options.adapter === "laravel" ? extractLaravelInventory(sources, files) : extractLegacyInventory(sources, options, files);
+}
+
+async function submodules(checkout: string, sources: readonly Source[]) {
+  const text = sources.find(source => source.path === ".gitmodules")?.text ?? "";
+  const declared = [...text.matchAll(/^\s*path\s*=\s*(\S.*?)\s*$/gm)].map(match => match[1]!);
+  return Promise.all(declared.map(async submodule => {
+    const local = path.resolve(checkout, submodule);
+    const contained = !submodule.split(/[\\/]/).includes("..") && local.startsWith(checkout + path.sep);
+    const initialized = contained && await lstat(path.join(local, ".git")).then(() => true, () => false);
+    return { path: submodule, initialized };
+  }));
 }

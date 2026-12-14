@@ -10,14 +10,14 @@ import type { Esb } from "../esb/index.ts";
 import { runQueue } from "../esb/run-queue.ts";
 import { unfencedWriter, type WriterAdmission } from "../esb/takeover-fence.ts";
 import { writeJson } from "./fsutil.ts";
-import type { planLegacyInventory } from "./legacy-plan.ts";
+import type { LegacyPlanNode, planLegacyInventory } from "./legacy-plan.ts";
 
 type Unit = ReturnType<typeof planLegacyInventory>["units"][number];
 type Citation = LegacyInventory["nodes"][number]["citations"][number];
 type Input = { runId: string; unit: Unit; citations: Citation[]; maxContextTokens: number };
 const concurrentUnits = 16;
 
-async function citedContext(source: string, citations: readonly Citation[], maxContextTokens: number,
+export async function citedContext(source: string, citations: readonly Citation[], maxContextTokens: number,
   receive?: (packet: { path: string; line: number; text: string }[]) => void) {
   const checkout = await realpath(source);
   const excerpts = new Map<string, string[]>();
@@ -103,7 +103,7 @@ export function registerLegacyUnitWorkflow(esb: Esb, runsRoot: () => string, adm
 
 /** Returns dispatch Legacy Units. */
 export async function dispatchLegacyUnits(esb: Esb, workflow: ReturnType<typeof registerLegacyUnitWorkflow>,
-  runId: string, runDir: string, units: readonly Unit[], nodes: LegacyInventory["nodes"], maxContextTokens: number,
+  runId: string, runDir: string, units: readonly Unit[], nodes: readonly LegacyPlanNode[], maxContextTokens: number,
   admit: WriterAdmission = unfencedWriter, dispatch: WriterAdmission = unfencedWriter) {
   const citations = new Map(nodes.map(node => [node.id, node.citations]));
   let contextReady = 0;

@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
+import { readRunTwinPlaybook } from "../project/catalog-source.ts";
 import { git, writeJson } from "./fsutil.ts";
 import { runTwinMaven } from "./twin-maven.ts";
 import { twinJobs } from "./twin-jobs.ts";
@@ -14,7 +14,7 @@ const exec = promisify(execFile);
 
 /** Returns compile Twin Candidate. */
 export async function compileTwinCandidate(candidate: { playbookFile: string; runDir: string; targetRoot: string; commit: string }) {
-  const { gate } = await loadTwinPlaybook(candidate.playbookFile);
+  const { gate } = await readRunTwinPlaybook(candidate.playbookFile);
   const build = path.join(candidate.runDir, "compile-checkout");
   git(candidate.runDir, ["clone", "--no-local", "--no-checkout", "--", candidate.targetRoot, build]);
   git(build, ["checkout", "--detach", candidate.commit]);

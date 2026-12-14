@@ -138,9 +138,11 @@ export function approvalForm(approve, version, allowed) {
     "Only approvers and administrators can approve assets.", "action-note"));
 }
 
-const actionLabels = { retry: "Retry", promote: "Promote", resume: "Resume", "start-deferred-parity": "Start Parity" };
+const actionLabels = { retry: "Retry", "retry-failed-step": "Retry from failed step",
+  promote: "Promote", resume: "Resume", "start-deferred-parity": "Start Parity" };
 const prerequisites = {
   retry: "Requires an eligible failed conversion checkpoint or a recorded parity failure and committed tuning change.",
+  "retry-failed-step": "Requires a failed live conversion with a frozen review and candidate checkpoint.",
   promote: "Requires a recorded candidate eligible for a new promotion attempt.",
   resume: "Requires a suspended workflow.",
   "start-deferred-parity": "Requires a verified source-only checkpoint awaiting live parity.",
@@ -167,8 +169,8 @@ export function runActionControls(summary, session, act, actions = ["retry", "pr
 /** Returns step Evidence. */
 export function stepEvidence(summary, evidence, step) {
   const nodes = [];
-  const project = !step || step.id === "project" || step.source === "prepare";
-  const parityEngines = summary.parityEngines.filter(engine => !step || engine.step === step.source);
+  const project = !step || ["inventory", "prepare"].includes(step.id);
+  const parityEngines = summary.parityEngines.filter(engine => !step || engine.step === step.id);
   if (parityEngines.length) nodes.push(parityCards({ ...summary, parityEngines }));
   if (project && evidence.inventory) {
     const { raw, provisional, planned, unassigned, unresolved, blocking } = evidence.inventory;

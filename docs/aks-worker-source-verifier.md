@@ -18,6 +18,15 @@ AKS verifier jobs use that namespace-local role directly. Local kind
 verification still uses its Crossplane provider, and conversion AgentRuns
 continue to use Crossplane on both platforms.
 
+The worker rollout also installs the Kyverno legacy-browser exec policy.
+Crossplane still creates the AgentRun Job, but the Job controller assigns
+the Pod name at creation, so it cannot be named in the composition's Role
+in advance. Kyverno generates a Role and RoleBinding for the actual legacy
+browser Job Pod in `transforge4`, using only that Pod name in
+`resourceNames`. Kubernetes garbage-collects both when the Pod is deleted
+by AgentRun cleanup or Job expiry. The worker cannot create or bind roles
+and the browser controller remains inaccessible over Pod ingress.
+
 Stage a self-contained Git bundle whose `HEAD` is the configured source
 commit. Run `git bundle verify` in an empty repository and record the
 source URL, commit, and SHA-256 in a receipt. Store both on the runs claim

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { Pool, type PoolClient } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import { z } from "zod";
 
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,62}$/);
@@ -95,6 +96,13 @@ export class ClusterAdmission {
     return rows.map(row => ({ ...row, at: row.at.toISOString(), state: "queued" }));
   }
 
+  async queuedInput(runId: string) {
+    const { rows: [row] } = await this.pool.query<{ input: unknown }>(
+      "SELECT input FROM public.tf4_admission_launch WHERE scope = $1 AND run_id = $2 AND state IN ('queued', 'reserved')",
+      [this.scope, runId]);
+    return row;
+  }
+
   async waiting(runId: string) {
     const { rows: [item] } = await this.pool.query<{ position: number }>(`SELECT position FROM
       (SELECT run_id, scope, row_number() OVER (ORDER BY position)::integer AS position
@@ -113,17 +121,16 @@ export class ClusterAdmission {
   }
 }
 
-const poolOptions = { max: 4, connectionTimeoutMillis: 4_000, statement_timeout: 8_000 };
-
 /** Opens bounded, read-only inventory connections only in admission mode. */
 export function configuredAdmission(env = process.env) {
   const config = admissionEnvironment(env);
   if (!config) return;
+  const poolOptions = databaseLimits({ max: 4, connectionTimeoutMillis: 4_000, statement_timeout: 8_000 }, env);
   const inventory = new Map(config.entries.flatMap(({ id, inventoryEnv }) => {
     const url = database.safeParse(env[inventoryEnv]);
-    return url.success ? [[id, new Pool({ ...poolOptions, connectionString: url.data, options: "-c default_transaction_read_only=on" })] as const] : [];
+    return url.success ? [[id, new Pool({ ...poolOptions, ...databaseConnection(url.data, env), options: "-c default_transaction_read_only=on" })] as const] : [];
   }));
-  const pool = new Pool({ ...poolOptions, connectionString: config.url });
+  const pool = new Pool({ ...poolOptions, ...databaseConnection(config.url, env) });
   const allPools = [pool, ...inventory.values()];
   for (const connection of allPools) connection.on("error", () => {});
   const coordinator = new ClusterAdmission(pool, config.scope, config.entries.map(item => item.id), async scope => {

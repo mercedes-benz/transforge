@@ -10,6 +10,7 @@ import type { DispatchPrerequisite, JavaEndpointProof, PrerequisiteFailure } fro
 import type { StrutsSelectorProfile } from "../checks/struts-selector-evidence.ts";
 import { writeJson } from "./fsutil.ts";
 import type { LegacyEntryPoints } from "./legacy-entry-points.ts";
+import { entryHandler } from "./legacy-entry-points.ts";
 
 /** Defines dispatch Revision File. */
 export const dispatchRevisionFile = "receipts/dispatch-contract-revision.json";
@@ -100,7 +101,7 @@ export function bindJavaObligations(actions: LegacyEntryPoints["actions"], revie
   for (const action of actions) {
     const row = review.obligations.get(action.unit);
     if (!row) continue;
-    const key = action.java.key;
+    const key = entryHandler(action).key;
     if (row.prerequisites.length) obligations.prerequisites[key] = row.prerequisites;
     const proof = row.proof;
     if (!proof) continue;
@@ -172,7 +173,7 @@ export function missingPdfInterface(actions: LegacyEntryPoints["actions"], revie
   context: DispatchProofContext) {
   if (context.pdf) return [];
   return actions.flatMap(action => review.obligations.get(action.unit)?.proof?.kind === "svf-pdf" ?
-    [`No locked SVF PDF interface for ${action.java.key}. Expected a verified locked /v1/render PDF twin before proving the controller's query-to-request and response-byte flow. Legacy: ${review.invoked.get(action.unit)?.join("; ")}.`] : []);
+    [`No locked SVF PDF interface for ${entryHandler(action).key}. Expected a verified locked /v1/render PDF twin before proving the controller's query-to-request and response-byte flow. Legacy: ${review.invoked.get(action.unit)?.join("; ")}.`] : []);
 }
 
 /** Write Svf Fidelity Report. */

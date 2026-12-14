@@ -8,7 +8,7 @@ import path from "node:path";
 import { changedPaths, git } from "./fsutil.ts";
 
 const commitHash = /^[a-f0-9]{40}$/;
-const tuneable = /^(?:skills\/[^/]+\.md|prompts\/[^/]+\.hbs|playbooks\/.+)$/;
+const tuneable = /^(?:skills\/(?:[^/]+\.md|[a-z0-9-]+\/SKILL\.md)|prompts\/(?:(?:layouts|partials)\/)?[^/]+\.hbs|(?:projects\/)?playbooks\/.+)$/;
 const gitBytes = (cwd: string, args: string[]) => execFileSync("git", args, {
   cwd, maxBuffer: 64_000_000, stdio: ["ignore", "pipe", "pipe"],
 });

@@ -20,7 +20,7 @@ build_image() {
     --file "$dockerfile" --no-logs \
     --query "outputImages[?repository=='transforge4/$name' && tag=='$revision'].digest | [0]" -o tsv .)
   [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || die "ACR did not return a digest for $name."
-  scan_image "$registry.azurecr.io/transforge4/$name@$digest"
+  scan_image "$registry_host/transforge4/$name@$digest"
   printf '%s\n' "$digest"
 }
 

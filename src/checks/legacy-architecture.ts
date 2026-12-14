@@ -7,6 +7,9 @@ import { parseAllDocuments } from "yaml";
 import { git } from "../engine/fsutil.ts";
 import type { ArchitectureContract } from "../project/architecture.ts";
 import { scanSensitiveLogging } from "./sensitive-logging.ts";
+import type { BackendTarget } from "../playbook/target-stack.ts";
+import { collectCSharpArchitecture } from "./csharp-architecture.ts";
+import { scanCSharpSensitiveLogging } from "./csharp-sensitive-logging.ts";
 import type { EnterpriseBuild } from "./verify-image-builder.ts";
 
 const noise = /"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g;
@@ -37,13 +40,18 @@ function externalizedKeys(file: string, content: string) {
 }
 
 /** Verify Legacy Architecture. */
-export async function verifyLegacyArchitecture(targetDir: string, contract?: ArchitectureContract, build?: EnterpriseBuild) {
+export async function verifyLegacyArchitecture(targetDir: string, contract?: ArchitectureContract, build?: EnterpriseBuild,
+  backend: BackendTarget = "spring-boot") {
   if (!contract || !build?.passed) return { passed: false, patchable: false,
     failures: [!contract ? "Project architecture contract is missing." : "Architecture requires a resolved dependency scan."] };
   try {
-    const javaImports = new Map<string, string>(), usedImports = new Map<string, string>(), configKeys = new Map<string, string>();
-    const javaSources: { file: string; contents: string }[] = [];
-    const files = git(targetDir, ["ls-files", "-z", "--", "backend/src/main"]).split("\0").filter(file =>
+    const dotnet = backend === "aspnet-core";
+    const collected = dotnet ? await collectCSharpArchitecture(targetDir, contract.requirements.flatMap(row => row.javaImports)) : undefined;
+    const javaImports = collected?.imports ?? new Map<string, string>(), usedImports = collected?.used ?? new Map<string, string>();
+    const configKeys = collected?.configKeys ?? new Map<string, string>();
+    const javaSources = collected?.sources ?? [] as { file: string; contents: string }[];
+    const configFiles = collected?.configFiles ?? [] as string[];
+    const files = dotnet ? [] : git(targetDir, ["ls-files", "-z", "--", "backend/src/main"]).split("\0").filter(file =>
       /^backend\/src\/main\/java\/.+\.java$/.test(file) || /^backend\/src\/main\/resources\/application(?:-[\w-]+)?\.(?:properties|ya?ml)$/.test(file));
     for (const file of files) {
       const full = path.resolve(targetDir, file);
@@ -61,11 +69,22 @@ export async function verifyLegacyArchitecture(targetDir: string, contract?: Arc
           javaImports.set(name, citation);
           if (body.has(name.split(".").at(-1)!)) usedImports.set(name, citation);
         }
-      } else for (const key of externalizedKeys(file, contents)) configKeys.set(key, file);
+      } else {
+        configFiles.push(file);
+        for (const key of externalizedKeys(file, contents)) configKeys.set(key, file);
+      }
     }
-    const failures = [];
-    for (const { index, line, category } of await scanSensitiveLogging(targetDir, javaSources.map(source => source.contents)))
-      failures.push(`Architecture forbids logging a ${category} at ${javaSources[index]!.file}:${line}.`);
+    const failures: string[] = [], diagnostics: { file: string; message: string }[] = [];
+    const add = (message: string, file?: string) => {
+      failures.push(message);
+      if (file) diagnostics.push({ file, message });
+    };
+    const logging = dotnet ? await scanCSharpSensitiveLogging(javaSources.map(source => source.contents)) :
+      await scanSensitiveLogging(targetDir, javaSources.map(source => source.contents));
+    for (const { index, line, category } of logging) {
+      const { file } = javaSources[index]!;
+      add(`Architecture forbids logging a ${category} at ${file}:${line}.`, file);
+    }
     for (const banned of contract.forbiddenLibraries.map(name => name.toLowerCase())) {
       const found = build.dependencies.find(name => dependencyMatches(name, banned));
       if (found) failures.push(`Architecture forbids resolved dependency ${found} (rule: ${banned}).`);
@@ -73,22 +92,24 @@ export async function verifyLegacyArchitecture(targetDir: string, contract?: Arc
     for (const banned of contract.forbiddenJavaImports) {
       for (const [name, citation] of javaImports)
         if (name === banned || name.startsWith(banned + "."))
-          failures.push(`Architecture forbids Java import ${name} at ${citation}.`);
+          add(`Architecture forbids ${dotnet ? "C# using" : "Java import"} ${name} at ${citation}.`, citation.slice(0, citation.lastIndexOf(":")));
     }
     const available = new Set(build.dependencies.map(name => name.toLowerCase()));
     for (const row of contract.requirements) {
       for (const name of row.dependencies) if (!available.has(name.toLowerCase()))
         failures.push(`Architecture ${row.id} requires resolved dependency ${name}.`);
       for (const name of row.javaImports) if (!usedImports.has(name))
-        failures.push(`Architecture ${row.id} requires a used Java import ${name}.`);
+        failures.push(`Architecture ${row.id} requires a used ${dotnet ? "namespace" : "Java import"} ${name}.`);
       for (const name of row.configKeys) if (!configKeys.has(name))
-        failures.push(`Architecture ${row.id} requires externalized configuration ${name}: declare it in Spring application configuration as a standalone environment placeholder (e.g. \${EXAMPLE_SETTING}), without a fallback or literal value.`);
+        add(dotnet ? `Architecture ${row.id} requires externalized configuration ${name}: declare it in backend/appsettings.json with an empty value supplied by the environment, without a fallback or literal value.` :
+          `Architecture ${row.id} requires externalized configuration ${name}: declare it in Spring application configuration as a standalone environment placeholder (e.g. \${EXAMPLE_SETTING}), without a fallback or literal value.`,
+          configFiles.length === 1 ? configFiles[0] : undefined);
     }
     const evidence = contract.requirements.map(row => ({ id: row.id,
       dependencies: row.dependencies.filter(name => available.has(name.toLowerCase())),
       javaImports: row.javaImports.flatMap(name => usedImports.has(name) ? [{ name, citation: usedImports.get(name)! }] : []),
       configKeys: row.configKeys.flatMap(key => configKeys.has(key) ? [{ key, path: configKeys.get(key)! }] : []),
     }));
-    return { passed: failures.length === 0, patchable: failures.length > 0, failures, evidence };
+    return { passed: failures.length === 0, patchable: failures.length > 0, failures, diagnostics, evidence };
   } catch { return { passed: false, patchable: false, failures: ["Architecture source or configuration could not be verified."] }; }
 }

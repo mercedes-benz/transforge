@@ -6,10 +6,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#0b222a">
+  <meta name="theme-color" content="#f7f9fa">
   <title>TransForge 4 Console</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/portfolio.css">
   <script type="module" src="/console.mjs"></script>
 </head>
 <body>
@@ -24,31 +25,44 @@
   <div class="app-shell" id="workspace" hidden>
     <aside class="sidebar" id="workspace-navigation" aria-label="Workspace navigation">
       <a class="brand" href="/"><img class="brand-mark" src="/assets/transforge-mark.svg" alt=""><strong>TransForge</strong><span class="version">4.0</span></a>
-      <div class="workspace-picker"><span class="workspace-avatar" aria-hidden="true">M</span><div><strong>Modernization studio</strong><small>Transformation cockpit</small></div></div>
-      <h2 class="nav-section-label" id="rail-title">Step Roadmap</h2>
-      <nav id="step-rail" aria-labelledby="rail-title"></nav>
-      <div class="sidebar-title"><h2 class="nav-section-label">Runs</h2><span class="live">LIVE</span></div>
-      <input id="filter" type="search" aria-label="Filter runs" placeholder="Filter runs…">
-      <nav id="runs" aria-label="Run history"></nav>
+      <nav id="home-navigation" class="workspace-links" aria-label="Workspace">
+        <a href="/" aria-current="page">Home</a><button id="open-launcher" type="button" hidden>New project / run</button>
+      </nav>
+      <section id="project-navigation" hidden>
+        <nav class="workspace-links" aria-label="Project"><a id="project-details-link">Project details</a></nav>
+        <nav id="step-rail" aria-label="Workflow steps"></nav>
+        <nav class="workspace-links" aria-label="Results"><a id="project-results-link" hidden>Results</a></nav>
+      </section>
     </aside>
     <div class="main-shell">
       <header class="topbar">
-        <div class="route-picker">
-          <button type="button" id="roadmap-toggle" aria-controls="workspace-navigation" aria-expanded="false">Roadmap</button>
-          <select id="active-project" aria-label="Project"><option value="">All projects</option></select>
-          <select id="active-run" aria-label="Switch recorded run"><option value="">No run selected</option></select>
-        </div>
-        <details id="telemetry"><summary id="telemetry-toggle">Telemetry</summary><div id="telemetry-content"></div></details>
-        <div class="session-bar"><button id="open-readiness" type="button" hidden>Setup &amp; Readiness</button><span class="session-badge" id="session-badge"></span><button id="sign-out" type="button" hidden>Sign out</button></div>
+        <details class="header-menu" id="notifications-menu">
+          <summary aria-label="Notifications (0)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg><span class="notification-count" aria-hidden="true" hidden></span></summary>
+          <section id="run-notifications" class="header-menu-panel" aria-label="Notification history"></section>
+        </details>
+        <div id="telemetry-pills" aria-label="Run telemetry"></div>
+        <details class="header-menu" id="capacity-menu">
+          <summary>Capacity</summary>
+          <section class="header-menu-panel" aria-label="Cluster capacity"><p>Checking capacity…</p></section>
+        </details>
+        <details class="header-menu" id="user-menu">
+          <summary aria-label="User account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></summary>
+          <div class="header-menu-panel"><strong id="account-name"></strong><button id="open-readiness" type="button" hidden>Setup &amp; Readiness</button><button id="sign-out" type="button" hidden>Logout</button></div>
+        </details>
       </header>
-      <section id="run-notifications" class="run-notifications" aria-label="Run notifications" hidden></section>
       <main class="workspace">
+      <nav id="project-crumb" class="breadcrumbs" aria-label="Breadcrumb" hidden></nav>
       <div class="heading">
-        <div><p class="eyebrow" id="workflow-kind">Run detail</p><h1 id="run-title">Run overview</h1></div>
-        <button class="new-run" id="open-launcher" type="button">+ New Project / Run</button>
+        <div><p class="eyebrow" id="workflow-kind">Run detail</p><h1 id="run-title" tabindex="-1">Run overview</h1></div>
       </div>
       <p id="notice" role="status">Loading runs…</p>
-      <div class="run-layout">
+      <p id="project-meta" class="muted" hidden></p>
+      <div id="project-run-controls" hidden><label>Recorded run <select id="active-run"><option value="">No run selected</option></select></label><button id="new-project-run" type="button" hidden>New run</button></div>
+      <section id="portfolio" aria-labelledby="run-title" hidden></section>
+      <nav id="project-stepper" aria-label="Workflow steps" hidden></nav>
+      <section id="project-status" aria-label="Run status" hidden></section>
+      <section id="project-results" aria-labelledby="run-title" hidden><div id="telemetry-content"></div></section>
+      <div class="run-layout" id="run-layout" hidden>
         <div id="detail"></div>
         <aside id="run-inspector" aria-label="Run evidence and logs"></aside>
       </div>
@@ -75,13 +89,23 @@
       <div id="new-project-fields" hidden>
         <label>Project name<input name="name" pattern="[a-z][a-z0-9\-]{0,39}" maxlength="40" placeholder="my-project"></label>
         <label>Project kind<select name="kind"><option value="conversion">Conversion</option><option value="twin">Twin generation</option></select></label>
-        <label>Legacy authentication profile<select name="legacyAuth"><option value="">Use project defaults</option><option value="sso">SSO (interactive noVNC)</option><option value="form">Form (approved Kubernetes Secret)</option></select></label>
-        <label id="form-auth-field" hidden>Browser credential Secret name<input name="formSecretName" maxlength="253"></label>
+        <label>Legacy authentication profile<select name="legacyAuth"><option value="">Use project defaults</option><option value="sso">SSO (interactive noVNC)</option><option value="form">Form (approved Secret or Key Vault reference)</option></select></label>
+        <label id="form-auth-field" hidden>Browser credential Secret name or versioned Key Vault reference<input name="formSecretName" maxlength="253"></label>
         <label id="sso-auth-field" hidden>Session-ready selector<input name="sessionReadySelector" maxlength="200"></label>
-        <label>Project YAML definition<textarea name="definition" rows="5" maxlength="16000" placeholder="Include source.commit and salvage.sources. For interactive parity, also provide sessionReadySelector and reviewed parityReadOnlyPaths."></textarea></label>
+        <label>Project YAML definition<textarea name="definition" rows="5" maxlength="16000" placeholder="Include source.commit and salvage.sources. For interactive parity supply reviewed parityReadOnlyPaths. For conversion form login include sessionForm.path."></textarea></label>
       </div>
       <label>Playbook<select name="playbook" required></select></label>
+      <fieldset id="playbook-revision" hidden><legend>Project playbook revision</legend>
+        <p data-revision-digests hidden>
+          Current revision <span data-playbook-revision></span>: <code data-current-digest></code><br>
+          Available bundled revision <span data-available-revision></span>: <code data-available-digest></code>
+        </p>
+        <button type="button" data-adopt-playbook hidden>Adopt bundled playbook revision</button>
+        <output aria-live="polite"></output>
+      </fieldset>
       <label>Source Repo / Artifact URI<input name="source" maxlength="500" placeholder="https://… or a staged repository"></label>
+      <label>Fingerprint files (ZIP, manifest, or test files)<input name="fingerprintFiles" type="file" multiple></label>
+      <output id="stack-recommendation" role="status"></output>
       <fieldset id="operator-settings"><legend>Conversion settings</legend>
         <label>Target Repo<input name="target" type="url" maxlength="500" placeholder="https://…"></label>
         <label>Auth Mode<select name="authMode"><option value="none">None</option><option value="interactive-novnc">Interactive noVNC Login</option></select></label>
@@ -100,7 +124,14 @@
           <p class="muted">Classification does not exclude a file. Enter a reason for each exclusion.</p>
         </div>
         <label>File exclusions (path, reason; tab-separated)<textarea name="fileExclusions" rows="3"></textarea></label>
+        <label data-file-track-review hidden>Proposed file tracks (path, track ID; tab-separated). Review or edit before submitting.
+          Remove rows for paths you explicitly exclude. Unmatched paths are not prefilled.
+          <span data-file-track-options></span><textarea name="fileTrackAssignments" rows="8"></textarea></label>
+        <label data-module-scope hidden>Module scope (optional JSON). Select entry-point IDs, tables, and supporting files; explain what is deferred.
+          <textarea name="moduleScope" rows="8"></textarea></label>
         <label>Library decisions (ID, keep/drop/out-of-scope/replace-with, replacement or blank, reason; tab-separated)<textarea name="libraryDecisions" rows="3"></textarea></label>
+        <label>FOSS mapping (JSON; no credentials). For each reviewed drop, enter disposition "drop", your rationale, and operatorAcknowledged: true.
+          <textarea name="fossMapping" rows="3" maxlength="1000000"></textarea></label>
         <label>Production schedule artifact path<input name="schedulePath" maxlength="500"></label>
         <label>Production schedule SHA-256<input name="scheduleDigest" maxlength="64"></label>
         <label>Database access<select name="databaseMode"><option value="not-configured">Not configured</option><option value="seed">Seed fixture</option><option value="secret-ref">Read-only corporate snapshot Secret</option></select></label>

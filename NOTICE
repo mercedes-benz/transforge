@@ -1,0 +1,11 @@
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+
+TransForge 4
+
+This project is made available under the Eclipse Public License 2.0.
+See LICENSE for the full license text.
+
+Third-party components retain their respective licenses and copyright notices.
+See THIRD-PARTY-NOTICES.md for root npm attributions and
+docs/shipped-license-inventory.md for image and toolchain license evidence.

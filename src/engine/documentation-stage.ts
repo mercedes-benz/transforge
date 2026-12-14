@@ -8,7 +8,7 @@ import { PostgresGraph, type DomainGraph } from "../../modules/graph-domain-buil
 import type { Agent } from "../agents/agent.ts";
 import { renderPrompt } from "../agents/assets.ts";
 import { salvageOutputSchema } from "../checks/schemas.ts";
-import { defaultDatabaseUrl } from "../esb/dbos.ts";
+import { databaseUrlFromEnv } from "../esb/dbos.ts";
 import type { ResolvedProject } from "../project/resolve.ts";
 import type { ConvertOutcome } from "./convert-stage.ts";
 import type { Stage, SalvageSummary } from "./types.ts";
@@ -18,7 +18,7 @@ export async function documentationStage(stage: Stage, resolved: ResolvedProject
   salvage: SalvageSummary, outcomes: ConvertOutcome[], agent: Agent) {
   const config = resolved.playbook.documentation;
   if (!config) return;
-  const graph = new PostgresGraph(defaultDatabaseUrl);
+  const graph = new PostgresGraph(databaseUrlFromEnv());
   const receiptsDir = path.join(runDir, "receipts");
   const parity = outcomes.length ? { status: "passed", checks: outcomes.flatMap(outcome =>
     resolved.playbook.convert.slices.find(slice => slice.id === outcome.slice)!.scenarios.map(id => ({ id: `${outcome.slice}/${id}`, passed: true }))) } : undefined;

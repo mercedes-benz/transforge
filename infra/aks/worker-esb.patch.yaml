@@ -1,0 +1,22 @@
+# Enables the NATS event bus in the AKS worker; scaling capabilities are a separate rollout step.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, namespace: transforge4}
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          env:
+            - {name: TF4_ESB, value: nats}
+            - {name: TF4_NATS_URL, value: "nats://tf4-nats.transforge4.svc.cluster.local:4222"}
+            - {name: TF4_NATS_NKEY_SEED_FILE, value: /etc/tf4-nats/worker.nk}
+            - {name: TF4_NATS_REPLICAS, value: "3"}
+            - {name: TF4_ESB_AGENTRUN_WATCH, value: "1"}
+          volumeMounts:
+            - {name: nats-seed, mountPath: /etc/tf4-nats, readOnly: true}
+      volumes:
+        - name: nats-seed
+          secret: {secretName: tf4-nats-worker, defaultMode: 256}  # octal 0400

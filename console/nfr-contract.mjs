@@ -6,6 +6,7 @@ import { blockCard } from "./block-card.mjs";
 import { operatorDecisionsPanel } from "./operator-decisions.mjs";
 
 const modes = { provide: "Provide Exact Specification", "twin-mock": "Use Container Twin / Mock", assume: "Assume Standard Default" };
+const noContract = "No NFR contract was recorded for this run.";
 
 /** Returns nfr Mode Presentation. */
 export function nfrModePresentation(row, mode, enabled, configured) {
@@ -20,7 +21,12 @@ export function nfrModePresentation(row, mode, enabled, configured) {
 /** Returns nfr Contract Panel. */
 export function nfrContractPanel(summary, session, api, saved) {
   const section = el("section");
-  section.append(el("p", "Loading requirements…"));
+  if (!summary.nfrContractAvailable) {
+    section.append(el("p", noContract, "muted"));
+    return section;
+  }
+  const status = el("p", "Loading requirements…");
+  section.append(status);
   const endpoint = `/api/runs/${encodeURIComponent(summary.id)}/nfr-contract`;
   void api(endpoint).then(view => {
     const form = el("form");
@@ -125,7 +131,10 @@ export function nfrContractPanel(summary, session, api, saved) {
     }
     if (summary.runStatus === "waiting_nfr_contract") footer.append(button, notice);
     else footer.append(el("p", view.locked ? "Contract locked for this run." : "Contract is not open for approval.", "muted"));
-    section.lastChild.replaceWith(form, ...(decisions ? [decisions.section] : []), grid, footer);
-  }).catch(error => { section.lastChild.textContent = error.message; });
+    status.replaceWith(form, ...(decisions ? [decisions.section] : []), grid, footer);
+  }).catch(error => {
+    status.textContent = error.status === 404 ? noContract : error.message;
+    if (error.status === 404) status.classList.add("muted");
+  });
   return section;
 }

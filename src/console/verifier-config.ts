@@ -7,7 +7,12 @@ import { z } from "zod";
 import { pinnedImage } from "../checks/verify-kind.ts";
 import { verifyBuilderSettings } from "../checks/verify-image-builder.ts";
 
+const plainUrl = z.url({ protocol: /^https?$/ }).refine(value => {
+  const url = new URL(value);
+  return !(url.username || url.password || url.search || url.hash);
+});
 const configSchema = verifyBuilderSettings.safeExtend({
+  nugetMirror: plainUrl.optional(),
   cluster: z.literal("kind-tf4-verify"),
   browser: pinnedImage, postgres: pinnedImage, flyway: pinnedImage,
   mavenMirror: z.url({ protocol: /^https?$/ }).refine(value => {

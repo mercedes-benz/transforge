@@ -9,7 +9,9 @@ import type { Agent } from "../agents/agent.ts";
 import { lookAndFeel } from "../blocks/look-and-feel.ts";
 import { checkAssetPolicy } from "../checks/assets.ts";
 import { checkModuleLines } from "../checks/module-lines.ts";
+import { executionPolicy } from "../config/env.ts";
 import { loadConversionRules } from "../playbook/schema.ts";
+import { projectPlaybooks } from "../playbook/locations.ts";
 import type { ResolvedProject } from "../project/resolve.ts";
 import { changedPaths, git, mountReadOnly, withinScopes } from "./fsutil.ts";
 import { checkBusinessSlice, type BusinessSlice } from "./business-parity.ts";
@@ -47,6 +49,7 @@ export async function convertStage(stage: Stage, resolved: ResolvedProject, runD
   const template = playbook.convert.slices[0]!;
   const slices = business ? business.slices.map(item => ({ ...template, id: item.id })) : playbook.convert.slices;
   const rounds: Awaited<ReturnType<typeof checkBusinessSlice>>[] = [];
+  const maxIterations = Math.min(playbook.loop.maxConvertIterations, executionPolicy().limits.conversionIterations);
   for (const slice of slices) {
     const branch = `tf4/${runId}/${slice.id}`;
     await stage.run(`convert:${slice.id}:branch`, async () => { git(target, ["checkout", "-B", branch]); return branch; });
@@ -55,7 +58,7 @@ export async function convertStage(stage: Stage, resolved: ResolvedProject, runD
     let done = false;
     let repeated: ReturnType<typeof repeatedFailures> | undefined;
     const decide = (iteration: number, ok: boolean, rounds: number) => iterationDecision({
-      iteration: iteration + 1, passed: ok, maxIterations: playbook.loop.maxConvertIterations,
+      iteration: iteration + 1, passed: ok, maxIterations,
       repeatedRounds: rounds, stagnationWindow: playbook.loop.stagnationWindow ?? 0,
     });
     for (let iteration = 0; ; iteration++) {
@@ -63,11 +66,12 @@ export async function convertStage(stage: Stage, resolved: ResolvedProject, runD
         await mountReadOnly(path.join(runDir, "salvaged"), path.join(target, "salvaged"));
         await appendFile(path.join(target, ".git", "info", "exclude"), "\nsalvaged/\n");
         const summaries = slice.consumes.map(id => salvage.summaries[id] ?? `- ${id}: (missing)`);
-        const rules = await loadConversionRules(playbookFile, slice.ruleFiles ?? []);
+        const rules = await loadConversionRules(playbookFile.startsWith("tf4-catalog:") ?
+          path.join(projectPlaybooks, "catalog.yaml") : playbookFile, slice.ruleFiles ?? []);
         if (nfrRules?.length) rules.push(`Locked non-functional requirements:\n${JSON.stringify(nfrRules, null, 2)}`);
         if (business) rules.push(`Implement only cited inventory slice ${slice.id}. Required screen contracts: ${JSON.stringify(business.slices.find(item => item.id === slice.id)?.screens)}`);
         await agent.run({ label: `convert-${slice.id}-${iteration}`, cwd: target,
-          prompt: await convertPrompt(slice, summaries, failures, advisory, rules, moduleLineLimit, stage.assets) }, { perTurnRawTokens: 0 });
+          prompt: await convertPrompt(slice, summaries, failures, advisory, rules, moduleLineLimit, stage.assets, playbook.targetStack) }, { perTurnRawTokens: 0 });
         return true;
       });
       const validation = await stage.run(`convert:${slice.id}:validate:${iteration}`, async () => {
@@ -135,7 +139,7 @@ export async function convertStage(stage: Stage, resolved: ResolvedProject, runD
         break;
       }
     }
-    if (!done) throw new Error(`Slice ${slice.id} did not pass validation after ${playbook.loop.maxConvertIterations} iterations: ${failures.join(" ")}`);
+    if (!done) throw new Error(`Slice ${slice.id} did not pass validation after ${maxIterations} iterations: ${failures.join(" ")}`);
   }
   await mkdir(runDir, { recursive: true });
   await writeFile(path.join(runDir, "convert-outcomes.json"), JSON.stringify(outcomes, null, 2));

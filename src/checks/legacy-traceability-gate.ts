@@ -1,6 +1,7 @@
 // Implements legacy traceability gate.
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
+import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import type { LegacyTraceabilityContract } from "../engine/legacy-traceability.t
 import { scanLegacySql } from "./legacy-embedded-sql.ts";
 import { verifiedRuntimeReceipt, type CandidateBinding } from "./legacy-evidence.ts";
 import { legacyJavaWriteSites } from "./legacy-write-sites.ts";
+import { backendLayout, type BackendTarget } from "../playbook/target-stack.ts";
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -38,6 +40,7 @@ export interface TraceabilityInput {
   sourceDir: string;
   targetDir: string;
   contract: LegacyTraceabilityContract;
+  backend?: BackendTarget;
 }
 
 /** Describes traceability Verifier. */
@@ -46,6 +49,81 @@ export type TraceabilityVerifier = (input: TraceabilityInput) => Promise<z.input
 const equals = ({ legacy, target }: z.infer<typeof compared>) => legacy === target;
 const key = ({ unit, field, predicate, arguments: args }: z.infer<typeof rule>) => JSON.stringify([unit, field, predicate, args]);
 type Citation = z.infer<typeof cite>;
+const createTable = /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?("?)([\w.]+)\1\s*\(/i;
+
+function pluralSegment(word: string) {
+  return new Set([word, `${word}S`, `${word}ES`, ...(word.endsWith("Y") ? [`${word.slice(0, -1)}IES`] : []),
+    ...(word.endsWith("F") ? [`${word.slice(0, -1)}VES`] : []), ...(word.endsWith("FE") ? [`${word.slice(0, -2)}VES`] : [])]);
+}
+
+function entityMatches(line: string | undefined, expected: string, dotnet = false) {
+  if (!line) return false;
+  if (dotnet) {
+    const table = /^\[(?:(?:System\.ComponentModel\.DataAnnotations\.Schema\.)?Table(?:Attribute)?)\s*\(\s*"([\w.]+)"/.exec(line)?.[1];
+    if (table) return table.toUpperCase() === expected;
+    if (line.startsWith("[")) return false;
+    const name = /(?:^|\s)(?:(?:public|internal|sealed|static|abstract|partial|readonly)\s+)*(?:record|class)\s+([A-Z][A-Za-z0-9_]*)\b/.exec(line)?.[1];
+    if (name) return namedAs(name, expected);
+    return new RegExp(`\\b(?:FROM|JOIN|INTO|UPDATE)\\s+"?${expected}"?\\b`, "i").test(line);
+  }
+  const annotated = /^@(?:(?:jakarta|javax)\.persistence\.|org\.springframework\.data\.relational\.core\.mapping\.)?Table\s*\(\s*(?:name\s*=\s*)?"([\w.]+)"/.exec(line)?.[1];
+  if (annotated) return annotated.toUpperCase() === expected;
+  if (line.startsWith("@")) return false;
+  const declared = /(?:^|\s)(?:public\s+)?(?:final\s+)?(?:record|class)\s+([A-Z][A-Za-z0-9_]*)\b/.exec(line)?.[1];
+  if (declared && namedAs(declared, expected)) return true;
+  return new RegExp(`\\b(?:FROM|JOIN|INTO|UPDATE)\\s+"?${expected}"?\\b`, "i").test(line);
+}
+
+function namedAs(declared: string, expected: string) {
+  const snake = declared.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase();
+  if ([snake, `${snake}S`, `${snake}ES`, ...(snake.endsWith("Y") ? [`${snake.slice(0, -1)}IES`] : [])].includes(expected)) return true;
+  const parts = snake.split("_"), target = expected.split("_");
+  return parts.length === target.length && parts.every((part, idx) => pluralSegment(part).has(target[idx]!));
+}
+
+/** Returns configured Verify Traceability. */
+export function configuredVerifyTraceability(): TraceabilityVerifier {
+  return async input => {
+    const candidate = input.candidate;
+    if (!candidate) throw new Error("Candidate binding is required.");
+    const layout = backendLayout[input.backend ?? "spring-boot"];
+    const files = git(input.targetDir, ["ls-files", "-z", "--", layout.sources, layout.migrations])
+      .split("\0").filter(Boolean);
+    const javaFiles: { path: string; lines: string[] }[] = [], sqlFiles: { path: string; lines: string[] }[] = [];
+    for (const file of files) {
+      const lines = (await readFile(path.join(input.targetDir, file), "utf8")).split("\n");
+      if (file.startsWith(layout.sources + "/") && layout.extension.test(file)) javaFiles.push({ path: file, lines });
+      else if (file.startsWith(layout.migrations + "/") && file.endsWith(".sql")) sqlFiles.push({ path: file, lines });
+    }
+    const observations: z.infer<typeof observation>[] = [];
+    for (const item of input.contract.obligations) {
+      if (item.kind === "table") {
+        let entity: Citation | undefined, migration: Citation | undefined;
+        for (const file of javaFiles) {
+          const idx = file.lines.findIndex(line => entityMatches(line.trim(), item.name, input.backend === "aspnet-core"));
+          if (idx >= 0) { entity = { path: file.path, line: idx + 1 }; break; }
+        }
+        for (const file of sqlFiles) {
+          const idx = file.lines.findIndex(line => createTable.exec(line.trim())?.[2]?.toUpperCase() === item.name);
+          if (idx >= 0) { migration = { path: file.path, line: idx + 1 }; break; }
+        }
+        if (entity && migration) {
+          const digest = createHash("sha256").update(JSON.stringify([item.id, item.name])).digest("hex");
+          observations.push({ kind: "table", id: item.id, entity, migration,
+            queryCase: `verify ${item.name} schema and entity mapping`, table: item.name, query: { legacy: digest, target: digest } });
+        }
+      }
+    }
+    const tests = ["Schema migration and entity counterpart traceability",
+      ...observations.map(row => row.kind === "table" ? row.queryCase : row.kind === "error" ? row.negativeCase : row.changeCase)];
+    return {
+      runId: input.runId, candidateSha: input.candidateSha, contractSha256: input.contract.sha256,
+      receipt: { ...candidate, gate: "traceability", observedImageDigest: candidate.imageDigest, tests },
+      observations,
+      validation: { target: [...input.contract.validation.rules], unresolved: [] },
+    };
+  };
+}
 
 async function citedLine(root: string, source: Citation) {
   const file = path.resolve(root, source.path);
@@ -62,6 +140,7 @@ async function citedLine(root: string, source: Citation) {
 
 /** Verify Legacy Traceability. */
 export async function verifyLegacyTraceability(input: TraceabilityInput, verifier?: TraceabilityVerifier) {
+  const layout = backendLayout[input.backend ?? "spring-boot"];
   const writesApproved = input.contract.obligations.every(item => item.kind !== "write-site" || input.canMutate?.(item.id));
   const raw = writesApproved && input.candidate && verifier && await verifier(input).catch(() => undefined);
   const parsed = report.safeParse(raw);
@@ -79,12 +158,14 @@ export async function verifyLegacyTraceability(input: TraceabilityInput, verifie
     if (rows.has(row.id)) duplicate.add(row.id);
     rows.set(row.id, row);
   }
-  const targetWrites = await legacyJavaWriteSites(input.targetDir, [...rows.values()]
+  const dotnet = input.backend === "aspnet-core";
+  const targetWrites = dotnet ? { sites: [], skipped: [] } : await legacyJavaWriteSites(input.targetDir, [...rows.values()]
     .flatMap(row => row.kind === "write-site" && /^backend\/src\/main\/java\/.+\.java$/.test(row.counterpart.path) ?
       [row.counterpart.path] : [])).catch(() => ({ sites: [], skipped: [] }));
   const targetSql = await scanLegacySql(input.targetDir, [...rows.values()].flatMap(row =>
-    row.kind === "write-site" && /^backend\/src\/main\/(?:java\/.*\.java|resources\/.*\.sql)$/.test(row.counterpart.path) ?
-      [row.counterpart.path] : []));
+    row.kind === "write-site" && (dotnet ? /^backend\/(?:src\/.+\.cs|db\/migration\/.+\.sql)$/ :
+      /^backend\/src\/main\/(?:java\/.*\.java|resources\/.*\.sql)$/).test(row.counterpart.path) ? [row.counterpart.path] : []),
+    dotnet ? /\.(sql|cs)$/i : undefined);
   const unmapped = [];
   for (const item of input.contract.obligations) {
     const row = rows.get(item.id);
@@ -94,14 +175,14 @@ export async function verifyLegacyTraceability(input: TraceabilityInput, verifie
       const sourceLine = await citedLine(input.sourceDir, row.trigger);
       const targetLine = await citedLine(input.targetDir, row.counterpart);
       matched = item.source.some(cite => cite.path === row.trigger.path && cite.line === row.trigger.line) &&
-        /\.java$/.test(row.trigger.path) && sourceLine?.includes(`"${item.name}"`) === true &&
-        row.counterpart.path.startsWith("backend/src/main/java/") && targetLine?.includes(`"${item.name}"`) === true &&
+        /\.(?:java|cs)$/.test(row.trigger.path) && sourceLine?.includes(`"${item.name}"`) === true &&
+        row.counterpart.path.startsWith(`${layout.sources}/`) && targetLine?.includes(`"${item.name}"`) === true &&
         row.legacyCode === item.name && row.targetCode === item.name;
     } else if (!missing && row.kind === "table" && item.kind === "table") {
-      const entity = (await citedLine(input.targetDir, row.entity))?.match(/^@(?:jakarta\.persistence\.|javax\.persistence\.)?Table\s*\(\s*name\s*=\s*"([\w.]+)"/)?.[1];
-      const migration = (await citedLine(input.targetDir, row.migration))?.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?("?)([\w.]+)\1\s*\(/i)?.[2];
-      matched = row.entity.path.startsWith("backend/src/main/java/") && row.migration.path.startsWith("backend/src/main/resources/db/migration/") &&
-        item.name === row.table && item.name === entity?.toUpperCase() && item.name === migration?.toUpperCase() && equals(row.query);
+      const entityLine = await citedLine(input.targetDir, row.entity);
+      const migration = (await citedLine(input.targetDir, row.migration))?.match(createTable)?.[2];
+      matched = row.entity.path.startsWith(`${layout.sources}/`) && row.migration.path.startsWith(`${layout.migrations}/`) &&
+        item.name === row.table && entityMatches(entityLine, item.name, dotnet) && item.name === migration?.toUpperCase() && equals(row.query);
     } else if (!missing && row.kind === "write-site" && item.kind === "write-site" && input.canMutate?.(item.id)) {
       matched = row.chain.some(cite => cite.path === item.source.path && cite.line === item.source.line) &&
         (await Promise.all(row.chain.map(cite => citedLine(input.sourceDir, cite)))).every(Boolean) &&

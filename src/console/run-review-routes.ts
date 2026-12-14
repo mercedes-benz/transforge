@@ -11,6 +11,7 @@ import { type localNfrDelegation, nfrContractView, submitNfrContract, submitNfrR
 import { operatorDecisionsRoute } from "./operator-decisions.ts";
 import { replayReviewRoute } from "./replay-review.ts";
 import { body, type JsonRouteResponse } from "./server-http.ts";
+import { twinContractReview } from "./twin-contract-review.ts";
 
 type RunReview = {
   repo: string;
@@ -24,6 +25,8 @@ export async function runReviewRoutes(req: IncomingMessage, action: string | und
   { repo, root, id, delegation }: RunReview): Promise<JsonRouteResponse | undefined> {
   const canApprove = canAct(user, "approve");
   switch (action) {
+    case "twin-contract":
+      return twinContractReview(req, root, id, user.subject, canApprove);
     case "operator-decisions":
       return operatorDecisionsRoute(req, repo, root, id, user.subject, canApprove, body);
     case "replay-manifest":

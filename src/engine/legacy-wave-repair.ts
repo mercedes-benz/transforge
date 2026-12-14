@@ -33,7 +33,7 @@ export async function fileScopedRepair(waves: string, throughSlice: number, roun
       if (laterFailed && ++observed === 2) return repair.pinned;
       laterFailed = true;
     } else {
-      if (!keys.every(key => row.wiring?.java?.unwiredReasons?.[key] === "route")) return;
+      if (!keys.every(key => (row.wiring?.java ?? row.wiring?.csharp)?.unwiredReasons?.[key] === "route")) return;
       laterFailed = false;
     }
   }

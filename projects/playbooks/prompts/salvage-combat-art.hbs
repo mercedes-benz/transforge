@@ -1,0 +1,5 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+Decode FRAMEDEF.S ALTSET1 (guard poses 150–189) and SWORDTAB entries into individual cited records. Key guard.<pose> returns comma-separated art frame ID, signed dx, dy, raw Fsword byte decimal, raw Fcheck byte decimal. The low 7 bits of Fimage are the image index; for ALTSET1 $c0 selects CHTAB4.GD. Key sword.<index> returns CHTAB3 image ID, signed dx, dy. Omit zero image entries; leave the existing main character frame map untouched.

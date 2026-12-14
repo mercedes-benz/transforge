@@ -5,13 +5,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { Client } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import type { TakeoverRequest, WriterFence } from "../agents/takeover-protocol.ts";
 import { pinnedPod, terminatedPod, type PinnedPod, type ProofStore, type TerminatedPod } from "../agents/takeover-pod.ts";
 import { checkpointReplay, saveVerifiedCheckpoint, selectTakeoverCheckpoint, takeoverCheckpointSchema, type VerifiedCheckpoint } from "./takeover-checkpoint.ts";
 import { auditTakeoverEvent, checkAndFenceWorkspace, latestTakeoverDenial, takeoverAuditSchema } from "./takeover-request.ts";
 import { editorSessionSchema, editorSessionStore } from "./takeover-editor-store.ts";
-import { defaultDatabaseUrl, runtimeDatabaseMigrations } from "./dbos.ts";
-
+import { databaseUrlFromEnv, runtimeDatabaseMigrations } from "./dbos.ts";
 export type WriterAdmission = <T>(runId: string, name: string, work: () => Promise<T>) => Promise<T>;
 export const unfencedWriter: WriterAdmission = (_runId, _name, work) => work();
 type AgentRunName = { namespace: string; name: string };
@@ -68,9 +68,9 @@ ${takeoverCheckpointSchema}; ${editorSessionSchema}`;
 /** A registered operation can outlive its DB connection; do not auto-expire its writer record. */
 export class DbosWorkspaceFence {
   private initialization?: Promise<void>;
-  constructor(private readonly databaseUrl = defaultDatabaseUrl) {}
+  constructor(private readonly databaseUrl = databaseUrlFromEnv()) {}
   private async transaction<T>(key: string, work: (db: Client) => Promise<T>) {
-    const db = new Client({ connectionString: this.databaseUrl, connectionTimeoutMillis: 5000 });
+    const db = new Client({ ...databaseConnection(this.databaseUrl), ...databaseLimits() });
     await db.connect();
     try {
       await db.query("BEGIN");

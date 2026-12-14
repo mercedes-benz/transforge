@@ -34,10 +34,35 @@ export function legacyDecisionFields(form, api, session, runReview) {
       if (project !== id) return;
       runReview?.showMetrics(data.metrics);
       runReview?.groups.show(data.groups);
-      const { exclusions, libraries, schedule, database } = data.decisions;
+      const { exclusions, libraries, schedule, database, fossMapping } = data.decisions;
       prior = data.decisions;
       version = runReview?.stateVersion ?? data.version;
+      const scopeField = field("moduleScope");
+      if (scopeField && data.scopeInventory) {
+        const scopeLabel = scopeField.closest("label");
+        scopeLabel.hidden = false;
+        const details = form.ownerDocument.createElement("details");
+        const title = form.ownerDocument.createElement("summary");
+        const list = form.ownerDocument.createElement("pre");
+        title.textContent = "Frozen inventory IDs and table names";
+        list.textContent = JSON.stringify(data.scopeInventory, null, 2);
+        details.append(title, list);
+        scopeLabel.querySelector("details")?.remove();
+        scopeLabel.append(details);
+        scopeField.placeholder = JSON.stringify({ inventorySha256: data.scopeInventory.inventorySha256,
+          name: "", entryPoints: [], tables: [], files: [], deferredReason: "" }, null, 2);
+        scopeField.value = prior.moduleScope ? JSON.stringify(prior.moduleScope, null, 2) : "";
+      }
       field("fileExclusions").value = exclusions.map(item => [item.path, item.reason].join("\t")).join("\n");
+      const trackField = field("fileTrackAssignments");
+      if (trackField) {
+        const label = trackField.closest("label");
+        const tracks = data.fileTracks;
+        label.hidden = !tracks;
+        const assignments = data.decisions.fileTrackAssignments ?? tracks?.proposals ?? [];
+        trackField.value = assignments.map(({ path, track }) => [path, track].join("\t")).join("\n");
+        label.querySelector("[data-file-track-options]").textContent = tracks?.tracks.map(({ id, archetype }) => `${id} (${archetype})`).join(", ") ?? "";
+      }
       candidate.replaceChildren(...(data.exclusionCandidates ?? []).map(({ path, category }) => {
         const option = form.ownerDocument.createElement("option");
         option.value = path;
@@ -49,6 +74,7 @@ export function legacyDecisionFields(form, api, session, runReview) {
       review.disabled = ![...candidate.options].some(option => !option.disabled);
       field("libraryDecisions").value = libraries.map(({ id, disposition, reason }) =>
         [id, disposition.mode, disposition.replacement ?? "", reason].join("\t")).join("\n");
+      field("fossMapping").value = fossMapping ? JSON.stringify(fossMapping, null, 2) : "";
       field("schedulePath").value = schedule?.path ?? "";
       field("scheduleDigest").value = schedule?.sha256 ?? "";
       field("databaseMode").value = database.mode;
@@ -87,8 +113,30 @@ export function legacyDecisionFields(form, api, session, runReview) {
       const sanitizedExport = exportPath || exportDigest ? { path: exportPath, sha256: exportDigest } : undefined;
       const database = mode === "seed" ? { mode, path: reference, sanitizedExport } :
         mode === "secret-ref" ? { mode, name: reference, sanitizedExport } : { mode };
-      const entries = runReview?.groups.apply(exclusions, libraries) ?? { exclusions, libraries };
-      return { ...entries, schedule: schedulePath || sha256 ? { path: schedulePath, sha256 } : undefined, database };
+      const trackField = field("fileTrackAssignments");
+      const fileTrackAssignments = trackField && !trackField.closest("label").hidden ?
+        lines(trackField.value).map(row => {
+          if (row.length !== 2 || !row[1]) throw new Error("Use path and track ID as two tab-separated columns.");
+          return { path: row[0], track: row[1] };
+        }) : prior.fileTrackAssignments;
+      const assigned = new Set(fileTrackAssignments?.map(row => row.path));
+      const entries = runReview?.groups.apply(exclusions, libraries, assigned) ?? { exclusions, libraries };
+      const excluded = new Set(entries.exclusions.map(row => row.path));
+      if (fileTrackAssignments?.some(row => excluded.has(row.path)))
+        throw new Error("Remove the track assignment for each excluded path before submitting.");
+      const mappingText = field("fossMapping").value.trim();
+      let fossMapping;
+      if (mappingText) {
+        try { fossMapping = JSON.parse(mappingText); } catch { throw new Error("FOSS mapping must be valid JSON."); }
+      }
+      const scopeField = field("moduleScope");
+      let moduleScope = prior.moduleScope;
+      if (scopeField && !scopeField.closest("label").hidden) {
+        try { moduleScope = scopeField.value.trim() ? JSON.parse(scopeField.value) : undefined; }
+        catch { throw new Error("Module scope must be valid JSON."); }
+      }
+      return { ...entries, fileTrackAssignments, fossMapping, moduleScope,
+        schedule: schedulePath || sha256 ? { path: schedulePath, sha256 } : undefined, database };
   }
   field("saveLegacyDecisions").addEventListener("click", async () => {
     const id = project;

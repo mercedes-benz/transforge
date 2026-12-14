@@ -10,13 +10,16 @@ import type { LiveVerifierKeys, SignedRuntimeEvidence } from "../checks/signed-r
 import type { TraceabilityVerifier } from "../checks/legacy-traceability-gate.ts";
 import type { buildVerifierImage } from "../checks/verify-image-builder.ts";
 import type { RuntimeReplayVerifier } from "../checks/verify-runtime-replay.ts";
+import type { EffectiveScaling } from "./scaling.ts";
 import type { Esb } from "../esb/index.ts";
 import type { Playbook } from "../playbook/schema.ts";
+import type { BackendTarget } from "../playbook/target-stack.ts";
 import type { NewRunOptions } from "./run-options.ts";
+import type { LiveRecovery } from "./live-recovery.ts";
 
 /** Describes run Args. */
 export interface RunArgs { runId: string; projectFile: string; playbookFile: string; agentId?: string; options?: NewRunOptions; only?: string[]; runBudget?: number; referencesDir?: string;
-  workerPreflight?: boolean; clusterAdmitted?: boolean;
+  workerPreflight?: boolean; clusterAdmitted?: boolean; contractReview?: boolean; liveRecovery?: LiveRecovery;
   /** Reuse verified salvage workspaces from this earlier run (re-checked here) for every category not listed in `redo`. */
   reuse?: string; redo?: string[] }
 /** Describes run Deps. */
@@ -29,7 +32,7 @@ export interface RunDeps {
     assets?: ReceiptAsset[], modelOverrides?: Pick<NewRunOptions, "primary" | "secondary">): Agent;
   blocksFor(runId: string, runDir: string, agent: Playbook["agent"], assets?: ReceiptAsset[]): BrowserBlocks;
   verifyTraceability?: TraceabilityVerifier;
-  buildCandidateImage?: (input: { runId: string; candidateSha: string; runTests?: boolean }) => ReturnType<typeof buildVerifierImage>;
+  buildCandidateImage?: (input: { runId: string; candidateSha: string; runTests?: boolean; backend?: BackendTarget; buildCache?: { project: string } }) => ReturnType<typeof buildVerifierImage>;
   verifyRuntimeParity?: (candidate: CandidateBinding, canMutate: (action: string) => boolean) => Promise<SignedRuntimeEvidence[]>;
   liveVerifierKeys?: LiveVerifierKeys;
   verifyRuntimeReplay?: RuntimeReplayVerifier;
@@ -38,6 +41,6 @@ export interface RunDeps {
   onStep?(name: string): void;
 }
 /** Describes stage. */
-export interface Stage { esb: Esb; deps: RunDeps; assets?: ReceiptAsset[]; options?: NewRunOptions; run<T>(name: string, fn: () => Promise<T>): Promise<T> }
+export interface Stage { esb: Esb; deps: RunDeps; assets?: ReceiptAsset[]; options?: NewRunOptions; scaling?: EffectiveScaling; run<T>(name: string, fn: () => Promise<T>): Promise<T> }
 /** Describes salvage Summary. */
 export interface SalvageSummary { counts: Record<string, Record<string, number>>; hashes: Record<string, string>; mediaHashes: string[]; summaries: Record<string, string>; failures: Record<string, string> }

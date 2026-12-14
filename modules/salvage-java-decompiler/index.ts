@@ -53,15 +53,24 @@ export async function decompileJava(input: { java: string; vineflower: string; d
   return results;
 }
 
-const liquibaseReport = z.array(z.object({
-  id: z.string(), op: z.string(), file: z.string(),
+const liquibaseChange = z.strictObject({
+  id: z.string(), author: z.string(), op: z.string(), file: z.string(),
   attributes: z.record(z.string(), z.string()),
   columns: z.array(z.record(z.string(), z.string())),
-}));
+});
+export const liquibaseReport = z.strictObject({
+  changes: z.array(liquibaseChange),
+  files: z.array(z.strictObject({ file: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/) })),
+  unsupported: z.array(z.strictObject({ file: z.string(), change: z.string().nullable(), operation: z.string(), reason: z.string() })),
+});
 
 /** Extract Liquibase. */
-export async function extractLiquibase(root: string, entry: string) {
+export async function analyzeLiquibaseChanges(root: string, entry: string) {
   const helper = fileURLToPath(new URL("./liquibase.py", import.meta.url));
   const { stdout } = await exec("python3", [helper, path.resolve(root), entry], { timeout: 30_000, maxBuffer: 12_000_000 });
   return liquibaseReport.parse(JSON.parse(stdout));
+}
+
+export async function extractLiquibase(root: string, entry: string) {
+  return (await analyzeLiquibaseChanges(root, entry)).changes;
 }

@@ -15,6 +15,7 @@ export interface Esb {
   /** Journaled step: runs once; on recovery the recorded result is replayed. */
   step<T>(name: string, fn: () => Promise<T>): Promise<T>;
   workflowId?(): string | undefined;
+  setEvent?<T>(key: string, value: T): Promise<void>;
   /** Wait for an owner message on a gate topic; null on timeout. */
   waitForApproval(gate: string, timeoutSeconds: number): Promise<Approval | null>;
   receive<T>(topic: string, timeoutSeconds: number): Promise<T | null>;

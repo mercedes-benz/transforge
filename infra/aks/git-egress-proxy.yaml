@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tf4-git-egress-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: tf4-git-egress-proxy}
+  template:
+    metadata:
+      labels: {app: tf4-git-egress-proxy}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets: [{name: tf4-image-pull}]
+      containers:
+        - name: squid
+          image: RENDERED_GIT_PROXY_IMAGE
+          ports: [{name: proxy, containerPort: 3128}]
+          readinessProbe: {tcpSocket: {port: proxy}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: proxy}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 100m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tf4-git-egress-proxy
+spec:
+  selector: {app: tf4-git-egress-proxy}
+  ports: [{port: 3128, targetPort: proxy}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tf4-git-egress-proxy
+spec:
+  podSelector:
+    matchLabels: {app: tf4-git-egress-proxy}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: worker}}
+        - podSelector: {matchLabels: {tf4.transforge.io/git-egress: enabled}}
+      ports: [{protocol: TCP, port: 3128}]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 168.63.129.16/32, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/4, 240.0.0.0/4]
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tf4-git-egress-clients
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [worker]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: tf4-git-egress-proxy}}
+      ports: [{protocol: TCP, port: 3128}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tf4-git-egress-agents
+spec:
+  podSelector:
+    matchLabels: {tf4.transforge.io/git-egress: enabled}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: tf4-git-egress-proxy}}
+      ports: [{protocol: TCP, port: 3128}]

@@ -3,6 +3,12 @@
 // SPDX-License-Identifier: EPL-2.0
 const probeRetryDelays = [1000, 2000, 4000];
 
+/** Returns whether the browser's own initial navigation must be ignored; a public entry with no form is observed. */
+export function initialOpening(task) {
+  if (task.publicEntry !== undefined && typeof task.publicEntry !== "boolean") throw new Error("Invalid public entry flag.");
+  return !(task.publicEntry === true && !task.form);
+}
+
 /** Returns observe Legacy Session. */
 export function observeLegacySession(page, { url, marker, readySelector, keepaliveMinutes, recordProbe = () => {},
   report = () => {}, negativeSelectors = [], protectedRoutes = [url.pathname + url.search], entryPath, getProbe = true,

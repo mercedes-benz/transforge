@@ -1,0 +1,155 @@
+# Runs the pinned legacy BookStack as the in-cluster parity reference. Images are digest-pinned at apply time.
+# Secret `legacy-credentials` (db-password, root-password, app-key, admin-password) is created by the operator, never committed.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tf4-bookstack-legacy
+  labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: mysql-data, namespace: tf4-bookstack-legacy}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: managed-csi
+  resources: {requests: {storage: 4Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: bookstack-legacy, namespace: tf4-bookstack-legacy, labels: {app: bookstack-legacy}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: bookstack-legacy}}
+  template:
+    metadata: {labels: {app: bookstack-legacy}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{name: tf4-image-pull}]
+      securityContext: {fsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: mysql
+          image: MYSQL_IMAGE
+          restartPolicy: Always
+          args: [--bind-address=127.0.0.1, --socket=/var/run/mysqld/mysqld.sock, --pid-file=/var/run/mysqld/mysqld.pid, --skip-name-resolve]
+          env:
+            - {name: MYSQL_DATABASE, value: bookstack}
+            - {name: MYSQL_USER, value: bookstack}
+            - {name: MYSQL_PASSWORD_FILE, value: /credentials/db-password}
+            - {name: MYSQL_ROOT_PASSWORD_FILE, value: /credentials/root-password}
+          startupProbe:
+            exec: {command: [sh, -c, "mysqladmin --socket=/var/run/mysqld/mysqld.sock ping"]}
+            periodSeconds: 3
+            failureThreshold: 100
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          volumeMounts:
+            - {name: mysql-data, mountPath: /var/lib/mysql, subPath: data}
+            - {name: mysql-run, mountPath: /var/run/mysqld}
+            - {name: mysql-tmp, mountPath: /tmp}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+        - name: prepare
+          image: APP_IMAGE
+          command: [sh, -ec]
+          args:
+            - |
+              mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/uploads/files storage/uploads/images storage/backups
+              until php -r 'new PDO("mysql:host=127.0.0.1;dbname=bookstack", "bookstack", trim(file_get_contents("/credentials/db-password")));' 2>/dev/null; do sleep 2; done
+              php artisan migrate --force --no-interaction
+          env: &appEnv
+            - {name: APP_ENV, value: production}
+            - {name: APP_DEBUG, value: "false"}
+            - {name: APP_URL, value: "http://bookstack-legacy.tf4-bookstack-legacy.svc.cluster.local:8080"}
+            - {name: APP_TIMEZONE, value: UTC}
+            - {name: DB_HOST, value: 127.0.0.1}
+            - {name: DB_DATABASE, value: bookstack}
+            - {name: DB_USERNAME, value: bookstack}
+            - {name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: legacy-credentials, key: db-password}}}
+            - {name: APP_KEY, valueFrom: {secretKeyRef: {name: legacy-credentials, key: app-key}}}
+            - {name: SESSION_DRIVER, value: file}
+            - {name: CACHE_DRIVER, value: file}
+            - {name: HOME, value: /tmp}
+          securityContext: &appRestricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 999
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+          volumeMounts: &appMounts
+            - {name: storage, mountPath: /opt/bookstack/storage}
+            - {name: bootstrap-cache, mountPath: /opt/bookstack/bootstrap/cache}
+            - {name: uploads, mountPath: /opt/bookstack/public/uploads}
+            - {name: app-tmp, mountPath: /tmp}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+      containers:
+        - name: app
+          image: APP_IMAGE
+          workingDir: /opt/bookstack/public
+          command: [php, -S, "0.0.0.0:8080", /opt/bookstack/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php]
+          env: *appEnv
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /login, port: 8080}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /login, port: 8080}, periodSeconds: 20, failureThreshold: 6}
+          securityContext: *appRestricted
+          resources: {requests: {cpu: 200m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+          volumeMounts: *appMounts
+      volumes:
+        - {name: mysql-data, persistentVolumeClaim: {claimName: mysql-data}}
+        - {name: mysql-run, emptyDir: {sizeLimit: 16Mi}}
+        - {name: mysql-tmp, emptyDir: {sizeLimit: 512Mi}}
+        - {name: storage, emptyDir: {sizeLimit: 512Mi}}
+        - {name: bootstrap-cache, emptyDir: {sizeLimit: 64Mi}}
+        - {name: uploads, emptyDir: {sizeLimit: 256Mi}}
+        - {name: app-tmp, emptyDir: {sizeLimit: 256Mi}}
+        - {name: credentials, secret: {secretName: legacy-credentials, defaultMode: 0440}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bookstack-legacy, namespace: tf4-bookstack-legacy}
+spec:
+  selector: {app: bookstack-legacy}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: tf4-bookstack-legacy}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: legacy-browser-ingress, namespace: tf4-bookstack-legacy}
+spec:
+  podSelector: {matchLabels: {app: bookstack-legacy}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: transforge4}}
+          podSelector:
+            matchExpressions: [{key: tf4.transforge.io/runtime, operator: In, values: [legacy-browser, controller-browser]}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tf4-bookstack-legacy-egress, namespace: transforge4}
+spec:
+  podSelector:
+    matchExpressions: [{key: tf4.transforge.io/runtime, operator: In, values: [legacy-browser, controller-browser]}]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tf4-bookstack-legacy}}
+          podSelector: {matchLabels: {app: bookstack-legacy}}
+      ports: [{protocol: TCP, port: 8080}]

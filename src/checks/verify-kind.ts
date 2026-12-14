@@ -66,6 +66,7 @@ type JobOptions = {
   postgresUid?: number;
   validateManifest?: boolean;
   deadlineSeconds?: number;
+  cacheVolume?: { share: string; secret: string };
 };
 /** Implements the verify Namespace. */
 export class VerifyNamespace {
@@ -184,13 +185,15 @@ export class VerifyNamespace {
           metadata: { labels: { [runLabel]: name } },
           spec: { ...restrictedPod, ...(options.postgresUid && { securityContext: {
               ...restrictedPod.securityContext, runAsUser: options.postgresUid, runAsGroup: options.postgresUid, fsGroup: options.postgresUid,
-            } }), restartPolicy: "Never", ...(signing || snapshot ? { terminationGracePeriodSeconds: 1 } : {}),
+            } }), restartPolicy: "Never", ...(signing || snapshot || Boolean(this.aksHost) ? { terminationGracePeriodSeconds: 1 } : {}),
             ...(this.aksHost && { nodeSelector: { "kubernetes.azure.com/agentpool": "agents" },
               tolerations: [{ key: "workload", operator: "Equal", value: "tf4-agents", effect: "NoSchedule" }] }),
             volumes: [{ name: "work", emptyDir: { sizeLimit: "1Gi" } },
             ...(signing ? [{ name: "signing", secret: { secretName: verifierSigningSecret, defaultMode: 0o440 } }] : []),
             ...(snapshot ? [{ name: "snapshot", secret: { secretName: snapshot, defaultMode: 0o440,
               items: ["host", "database", "username", "password", "ca.crt"].map(key => ({ key, path: key })) } }] : []),
+            ...(options.cacheVolume ? [{ name: "build-cache", csi: { driver: "file.csi.azure.com", readOnly: true,
+              volumeAttributes: { shareName: options.cacheVolume.share, secretName: options.cacheVolume.secret } } }] : []),
             ...(options.tmp ? [{ name: "tmp", emptyDir: { sizeLimit: "256Mi" } }] : []),
             ...(options.postgresSocket ? [{ name: "postgres-socket", emptyDir: { sizeLimit: "1Mi" } }] : [])],
             containers: [{ name: "verify", image, imagePullPolicy: "IfNotPresent", command: ["/bin/sh", "-c", script],
@@ -205,6 +208,7 @@ export class VerifyNamespace {
               securityContext: restrictedContainer, volumeMounts: [{ name: "work", mountPath: "/work" },
                 ...(signing ? [{ name: "signing", mountPath: verifierSigningMount, readOnly: true }] : []),
                 ...(snapshot ? [{ name: "snapshot", mountPath: snapshotMount, readOnly: true }] : []),
+                ...(options.cacheVolume ? [{ name: "build-cache", mountPath: "/cache", readOnly: true }] : []),
                 ...(options.tmp ? [{ name: "tmp", mountPath: "/tmp" }] : []),
                 ...(options.postgresSocket ? [{ name: "postgres-socket", mountPath: "/var/run/postgresql" }] : [])],
               resources: { requests: { cpu: "250m", memory: "256Mi" }, limits: { cpu: "2", memory: "4Gi" } } }],
@@ -242,7 +246,7 @@ export class VerifyNamespace {
       return;
     }
     await this.kubectl(["--request-timeout=5s", "delete", "namespace", this.namespace, "--ignore-not-found", "--wait=false"]);
-    const deadline = Date.now() + 60_000;
+    const deadline = Date.now() + 180_000;
     do {
       const namespace = await this.kubectl(["--request-timeout=5s", "get", "namespace", this.namespace, "--ignore-not-found", "-o", "name"]);
       if (!namespace.toString().trim()) return;

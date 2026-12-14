@@ -40,7 +40,7 @@ export function crossCheck(data: Record<string, unknown>, options: CategoryOptio
       if (!Number.isNaN(value)) used.add(options.tileTypeMask ? value & options.tileTypeMask : value);
     }
     const uncovered = [...used].filter(value => !have.has(value)).sort((a, b) => a - b).map(value => `0x${value.toString(16).padStart(2, "0")}`);
-    if (uncovered.length) out.problems.push(`Tile types used by the salvaged levels have no composition piece (add an entry or an explicit unknown): ${sample(uncovered)}. Piece ids must be the tile code in hex like 0x01${options.tileTypeMask ? ` (tile codes are reduced with mask ${options.tileTypeMask})` : ""}.`);
+    if (uncovered.length) out.problems.push(`Tile types used by the salvaged graph have no composition piece (add an entry or an explicit unknown): ${sample(uncovered)}. Piece ids must be the tile code in hex like 0x01${options.tileTypeMask ? ` (tile codes are reduced with mask ${options.tileTypeMask})` : ""}.`);
     out.counts.pieces = pieces.length;
     out.counts.tileTypesUsed = used.size;
   }

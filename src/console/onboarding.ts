@@ -14,9 +14,10 @@ import { loadTwinProject, twinProjectSchema, type TwinCandidateDriver } from "..
 import { models, twinRunOptions, projectLaunch } from "../engine/run-options.ts";
 import { loadPlaybook } from "../playbook/schema.ts";
 import { resolveProject } from "../project/resolve.ts";
-import { approvedForm, legacyAuth, sessionReadySelector } from "../project/legacy-auth.ts";
+import { catalogReference, configuredCatalog, readRunPlaybook, readRunTwinPlaybook } from "../project/catalog-source.ts";
+import { approvedForm, conversionFormDriver, conversionFormSecret, legacyAuth, sessionReadySelector } from "../project/legacy-auth.ts";
 import { loadProject, projectSchema } from "../project/schema.ts";
-import { containedFile } from "./artifacts.ts";
+import { containedPlaybook, playbookFiles } from "./metadata.ts";
 import { recordProjectLaunch } from "./project-receipts.ts";
 import { projectDefinition, projectDirectory } from "./project-directory.ts";
 import { replayConfiguration } from "./replay-setting.ts";
@@ -92,15 +93,25 @@ export async function saveProject(repo: string, input: z.infer<typeof createProj
   if (!newProject.success) return;
   if (twin?.success && twin.data.legacyAuth &&
       (!drivers?.get(twin.data.deployment.driver ?? "")?.formAuth || !approvedForm(twin.data, env))) return;
+  if (!twin && newProject.data.legacyAuth?.type === "form" &&
+      !conversionFormSecret({ ...newProject.data, legacyAuth: newProject.data.legacyAuth }, env)) return;
+  let initialPlaybook;
   if (input.launch) {
     const book = await loadLaunchPlaybook(repo, input.launch.playbook);
     const project = projectSchema.safeParse(newProject.data);
     if (book?.kind !== "conversion" || !project.success) return;
     if (input.launch.operator.authMode === "interactive-novnc" && !project.data.sessionReadySelector) return;
-    if (book.conversion.interactiveParity &&
+    const parity = book.conversion.interactiveParity;
+    if (parity && (!parity.remoteOnly || target || input.launch.operator.authMode === "interactive-novnc") &&
         (!project.data.parityReadOnlyPaths?.length || input.launch.operator.authMode !== "interactive-novnc")) return;
     if (input.launch.operator.computeProfile !== "dev-local") return;
     try { resolveProject(project.data, book.conversion); } catch { return; }
+    initialPlaybook = book.conversion;
+  }
+  const catalog = configuredCatalog(env);
+  if (catalog) {
+    if (await projectDefinition(repo, input.name, env.TF4_PROJECTS_DIR)) return "exists";
+    return await catalog.store.createProject(newProject.data, initialPlaybook) ? "created" : "exists";
   }
   const projects = projectDirectory(repo, env.TF4_PROJECTS_DIR);
   if (await realpath(projects) !== projects) return;
@@ -119,8 +130,15 @@ export async function saveProject(repo: string, input: z.infer<typeof createProj
 }
 
 /** Load Launch Project. */
-export async function loadLaunchProject(repo: string, id: string, preferred?: z.infer<typeof kind>, external?: string) {
+export async function loadLaunchProject(repo: string, id: string, preferred?: z.infer<typeof kind>, external?: string, env = process.env) {
   if (!slug.safeParse(id).success) return;
+  const catalog = configuredCatalog(env);
+  const definition = await catalog?.store.project(id);
+  if (catalog && definition) {
+    const file = catalogReference(catalog.tenant, id);
+    if ("target" in definition) return preferred !== "twin" ? { id, kind: "conversion" as const, file, ...definition } : undefined;
+    return preferred !== "conversion" ? { id, kind: "twin" as const, file, ...definition } : undefined;
+  }
   const file = await projectDefinition(repo, id, external);
   if (!file) return;
   const conversion = preferred !== "twin" ? await loadProject(file).catch(() => undefined) : undefined;
@@ -130,9 +148,19 @@ export async function loadLaunchProject(repo: string, id: string, preferred?: z.
 }
 
 /** Load Launch Playbook. */
-export async function loadLaunchPlaybook(repo: string, id: string) {
+export async function loadLaunchPlaybook(repo: string, id: string, owner?: string, env = process.env) {
   if (!fileId.safeParse(id).success) return;
-  const file = await containedFile(repo, `playbooks/${id}.yaml`);
+  const catalog = owner ? configuredCatalog(env) : undefined;
+  const current = catalog && owner ? await catalog.store.currentPlaybook(owner, id) : undefined;
+  if (catalog && owner && current) {
+    const { definition, revision } = current;
+    const file = catalogReference(catalog.tenant, owner, id, revision);
+    if ("convert" in definition) return { id, title: definition.title, kind: "conversion" as const, file, conversion: definition };
+    if (definition.generation) return { id, title: definition.title, kind: "twin" as const, file,
+      allowUnavailableLegacyRuntime: definition.allowUnavailableLegacyRuntime };
+    return;
+  }
+  const file = await containedPlaybook(repo, id);
   if (!file) return;
   const conversion = await loadPlaybook(file).catch(() => undefined);
   if (conversion) return { id, title: conversion.title, kind: "conversion" as const, file, conversion };
@@ -142,18 +170,28 @@ export async function loadLaunchPlaybook(repo: string, id: string) {
 }
 
 /** Returns matching Launch. */
-export async function matchingLaunch(repo: string, projectId: string, playbookId: string, external?: string) {
-  const [project, book] = await Promise.all([loadLaunchProject(repo, projectId, undefined, external), loadLaunchPlaybook(repo, playbookId)]);
+export async function matchingLaunch(repo: string, projectId: string, playbookId: string, external?: string, env = process.env) {
+  const [project, book] = await Promise.all([loadLaunchProject(repo, projectId, undefined, external, env), loadLaunchPlaybook(repo, playbookId, projectId, env)]);
   if (!project || !book || project.kind !== book.kind) return;
   if (project.kind === "conversion" && book.kind === "conversion") {
     try { resolveProject(project, book.conversion); } catch { return; }
   }
   return { kind: project.kind, project: project.file, playbook: book.file,
     legacyAuth: project.legacyAuth, oldApplicationUrl: project.oldApplicationUrl,
-    formDriver: project.kind === "twin" ? project.deployment.driver : undefined, name: project.name,
+    formDriver: project.kind === "twin" ? project.deployment.driver : conversionFormDriver, name: project.name,
     allowUnavailableLegacyRuntime: book.kind === "twin" && book.allowUnavailableLegacyRuntime,
-    ...(project.kind === "conversion" ? { target: project.target.repo, sessionReadySelector: project.sessionReadySelector,
+    ...(project.kind === "conversion" ? { target: project.target.repo, sessionReadySelector: project.sessionReadySelector, sessionForm: project.sessionForm,
       sourceOnly: Boolean(project.sourceOnly && book.kind === "conversion" && book.conversion.tracks && book.conversion.spec?.nfrSchema) } : {}) };
+}
+
+export const createPlaybook = z.strictObject({ project: slug, id: fileId, template: fileId });
+export async function savePlaybook(repo: string, input: z.infer<typeof createPlaybook>, env: Environment) {
+  const catalog = configuredCatalog(env);
+  if (!catalog) return;
+  const [project, book] = await Promise.all([catalog.store.project(input.project), loadLaunchPlaybook(repo, input.template)]);
+  if (!project || !book || ("target" in project) !== (book.kind === "conversion")) return;
+  const template = book.kind === "conversion" ? await readRunPlaybook(book.file) : await readRunTwinPlaybook(book.file);
+  return await catalog.store.createPlaybook(input.project, { ...template, id: input.id }) ? "created" : "exists";
 }
 
 /** Launch Agent. */
@@ -203,15 +241,27 @@ export function launchImageConfigured(image: string, env: Environment) {
     Promise.resolve(Boolean(configured && aksAgentImage(image, env))) : runtimeImageReady(image);
 }
 
+export async function catalogProjects(repo: string, env: Environment, allowed = (_id: string) => true) {
+  const external = env.TF4_PROJECTS_DIR ?? process.env.TF4_PROJECTS_DIR;
+  const catalog = configuredCatalog(env);
+  const groups = await Promise.all([ids(projectDirectory(repo, "")), ...(external ? [ids(projectDirectory(repo, external))] : []), catalog?.store.projectIds() ?? []]);
+  const projectIds = [...new Set(groups.flat())].sort().filter(allowed);
+  return (await Promise.all(projectIds.map(id => loadLaunchProject(repo, id, undefined, external, env)))).filter(project => project !== undefined);
+}
+
 /** Returns onboarding Catalog. */
 export async function onboardingCatalog(repo: string, env: Environment = {}, ready = (image: string) => launchImageConfigured(image, env)) {
-  const external = env.TF4_PROJECTS_DIR ?? process.env.TF4_PROJECTS_DIR;
-  const [projectIds, playbookIds, agents] = await Promise.all([
-    Promise.all([ids(projectDirectory(repo, "")), ...(external ? [ids(projectDirectory(repo, external))] : [])])
-      .then(groups => [...new Set(groups.flat())].sort()), ids(path.join(repo, "playbooks")), agentDefinitions(repo),
+  const catalog = configuredCatalog(env);
+  const [projects, playbookIds, agents] = await Promise.all([
+    catalogProjects(repo, env),
+    playbookFiles(repo, ".yaml").then(files => [...files.keys()].sort()), agentDefinitions(repo),
   ]);
-  const projects = (await Promise.all(projectIds.map(id => loadLaunchProject(repo, id, undefined, external)))).filter(project => project !== undefined);
   const playbooks = (await Promise.all(playbookIds.map(id => loadLaunchPlaybook(repo, id)))).filter(book => book !== undefined);
+  const owned = catalog ? (await Promise.all(projects.filter(project => project.file.startsWith("tf4-catalog:")).map(async project =>
+    (await Promise.all((await catalog.store.playbookIds(project.id)).map(async id => {
+      const book = await loadLaunchPlaybook(repo, id, project.id, env);
+      return book && { ...book, project: project.id };
+    }))).filter(book => book !== undefined)))).flat() : [];
   return {
     projects: projects.map(project => ({
       id: project.id, name: project.name, kind: project.kind, source: project.source.repo, oldApplicationUrl: project.oldApplicationUrl,
@@ -221,7 +271,8 @@ export async function onboardingCatalog(repo: string, env: Environment = {}, rea
         target: project.target.repo.startsWith("https://") ? project.target.repo : undefined } : {}),
       baseline: project.oldApplicationUrl ? undefined : permittedBaseline(env[project.kind === "twin" ? "TF4_CONSOLE_TWIN_BASELINE" : "TF4_CONSOLE_CONVERSION_BASELINE"] ?? "", env),
     })),
-    playbooks: playbooks.map(book => ({ id: book.id, title: book.title, kind: book.kind,
+    playbooks: [...playbooks, ...owned].map(book => ({ id: book.id, title: book.title, kind: book.kind,
+      ...("project" in book && { project: book.project }),
       allowUnavailableLegacyRuntime: book.kind === "twin" && book.allowUnavailableLegacyRuntime })), models,
     liveReplay: replayConfiguration(env),
     computeProfiles: [{ id: "dev-local", enabled: true }, { id: "cloud-burst", enabled: false,

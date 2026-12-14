@@ -74,3 +74,8 @@ regenerate the [third-party notices](THIRD-PARTY-NOTICES.md) on Linux x64:
 npm ci --ignore-scripts
 npm run --silent notices:npm -- --markdown > THIRD-PARTY-NOTICES.md
 ```
+
+If a dependency introduces a new license, add its complete standard text to
+[Third-party license texts](THIRD-PARTY-LICENSES.md) and pin the SHA-256 of the
+text block in `scripts/npm-license-texts.mjs`. The notices check verifies the
+texts against both the lockfile and the installed package declarations.

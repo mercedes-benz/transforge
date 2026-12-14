@@ -101,3 +101,18 @@ spec:
         - {protocol: TCP, port: 9000}
         - {protocol: TCP, port: 1025}
         - {protocol: TCP, port: 8025}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: preview-traefik}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: tf4.transforge.io/preview, operator: Exists}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: traefik}
+      ports:
+        - {protocol: TCP, port: 8080}

@@ -104,13 +104,16 @@ export function decisionGroupControls(autoApprove) {
       return details;
     }));
   }
-  function apply(exclusions, libraries) {
+  function apply(exclusions, libraries, assigned = new Set()) {
     const files = new Set(exclusions.map(row => row.path));
     const deps = new Set(libraries.map(row => row.id));
     const entries = { exclusions: [...exclusions], libraries: [...libraries] };
-    for (const { kind, members, reason, disposition, assumption } of stagedRows()) {
+    const explicit = new Set(accepted.values());
+    for (const row of stagedRows()) {
+      const { kind, members, reason, disposition, assumption } = row;
       for (const id of members) {
         if (kind === "exclusion" && !files.has(id)) {
+          if (assigned.has(id) && !explicit.has(row)) continue;
           entries.exclusions.push({ path: id, reason, ...(assumption && { assumption }) });
           files.add(id);
         }

@@ -3,13 +3,15 @@
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import type { ArchitectureContract } from "../project/architecture.ts";
+import type { LegacyDecisions } from "../project/legacy-decisions.ts";
 import { draftContext } from "./legacy-unit.ts";
 import type { recordLegacyPlan } from "./legacy-plan-stage.ts";
 import type { LockedNfrRules } from "./nfr-contract.ts";
 
 /** Describes slice Plan. */
 export type SlicePlan = Pick<Awaited<ReturnType<typeof recordLegacyPlan>>, "units" | "nodes" | "entryPoints"> &
-  Partial<Pick<Awaited<ReturnType<typeof recordLegacyPlan>>, "tracks" | "schema" | "traceability">>;
+  Partial<Pick<Awaited<ReturnType<typeof recordLegacyPlan>>, "tracks" | "schema" | "traceability">> &
+  { decisions?: Pick<LegacyDecisions, "fossMapping"> };
 type Unit = SlicePlan["units"][number];
 type Entry = SlicePlan["entryPoints"]["actions"][number] | SlicePlan["entryPoints"]["screens"][number];
 type Citation = { path: string; line: number };
@@ -64,6 +66,24 @@ function indexed<T, K>(items: readonly T[], keys: (item: T) => readonly K[]) {
   return index;
 }
 
+/** Merge the frozen inventory dependencies with foreign keys in the reviewed schema. */
+export function sliceDependencies(plan: SlicePlan) {
+  const tableNames = new Map(plan.nodes.filter(node => node.kind === "table")
+    .map(node => [node.id, node.name.toUpperCase()]));
+  const tableUnits = new Map(plan.units.filter(unit => tableNames.has(unit.id))
+    .map(unit => [tableNames.get(unit.id)!, unit.id]));
+  const references = new Map(plan.schema?.tables.map(table => [table.name.toUpperCase(), table.columns
+    .flatMap(column => column.foreign ? [column.foreign.table.toUpperCase()] : [])]));
+  return new Map(plan.units.map(unit => {
+    const name = tableNames.get(unit.id);
+    const foreign = (name ? references.get(name) ?? [] : []).flatMap(table => {
+      const id = tableUnits.get(table);
+      return id && id !== unit.id ? [id] : [];
+    });
+    return [unit.id, [...new Set([...unit.dependsOn, ...foreign])]];
+  }));
+}
+
 function graphOrder(plan: SlicePlan) {
   const byId = new Map(plan.units.map((unit, index) => [unit.id, { unit, index }]));
   const byTrack = new Map<string, Unit[]>();
@@ -73,19 +93,24 @@ function graphOrder(plan: SlicePlan) {
     byTrack.set(unit.track, members);
   }
   const trackDeps = new Map(plan.tracks?.map(track => [track.id, track.dependsOn]));
+  const dependencies = sliceDependencies(plan);
+  const visiting = new Set<string>();
   const visited = new Set<string>();
   const finishedTracks = new Set<string>();
   const ordered: { unit: Unit; index: number; anchor: string }[] = [];
   function include(id: string, anchor: string) {
     if (visited.has(id)) return;
+    if (visiting.has(id)) throw new Error("Cyclic dependencies in the enterprise slice graph.");
     const item = byId.get(id);
     if (!item) throw new Error("Unknown unit in enterprise slice graph.");
+    visiting.add(id);
     for (const track of trackDeps.get(item.unit.track) ?? []) {
       if (finishedTracks.has(track)) continue;
       for (const prior of byTrack.get(track) ?? []) include(prior.id, anchor);
       finishedTracks.add(track);
     }
-    for (const dependency of item.unit.dependsOn) include(dependency, anchor);
+    for (const dependency of dependencies.get(id) ?? []) include(dependency, anchor);
+    visiting.delete(id);
     visited.add(id);
     ordered.push({ ...item, anchor });
   }
@@ -96,7 +121,7 @@ function graphOrder(plan: SlicePlan) {
 
 /** Returns legacy Slices. */
 export async function legacySlices(runDir: string, plan: SlicePlan, rules: LockedNfrRules,
-  architecture: ArchitectureContract | undefined, prompt: string, budget: number) {
+  architecture: ArchitectureContract | undefined, prompt: string, budget: number, trackBudgets?: Readonly<Record<string, number>>) {
   const nodes = new Map(plan.nodes.map(node => [node.id, node]));
   const entries = new Map([...plan.entryPoints.actions, ...plan.entryPoints.screens].map(entry => [entry.unit, entry]));
   const common = { rules, architecture, entryPointSha256: plan.entryPoints.sha256,
@@ -106,7 +131,8 @@ export async function legacySlices(runDir: string, plan: SlicePlan, rules: Locke
   const obligations = indexed(plan.traceability?.obligations ?? [], item =>
     (Array.isArray(item.source) ? item.source : [item.source]).map(citationKey));
   const validation = indexed(plan.traceability?.validation.rules ?? [], item => [citationKey(item.source)]);
-  const limit = Math.floor(budget * 0.6);
+  const limitFor = (tracks: readonly string[]) => trackBudgets ?
+    Math.floor(0.6 * Math.min(budget, ...tracks.map(track => trackBudgets[track] ?? budget))) : Math.floor(budget * 0.6);
   const reserve = Math.ceil(budget * 0.2);
   const payload = (work: Packet[]) => ({ ...common, work });
   const estimate = (work: Packet[]) => Math.ceil(1.65 *
@@ -148,7 +174,7 @@ export async function legacySlices(runDir: string, plan: SlicePlan, rules: Locke
         ...(Object.keys(evidence).length && { evidence }) };
     };
     const fits = (packet: Omit<Packet, "packet" | "packets">) =>
-      estimate([{ ...packet, packet: Number.MAX_SAFE_INTEGER, packets: Number.MAX_SAFE_INTEGER }]) <= limit;
+      estimate([{ ...packet, packet: Number.MAX_SAFE_INTEGER, packets: Number.MAX_SAFE_INTEGER }]) <= limitFor([unit.track]);
     type Part = Omit<Packet, "packet" | "packets">;
     const tooLarge = (part: Part) => new Error(`One ${part.phase} entry for ${unit.id} exceeds the enterprise generation pre-dispatch budget.`);
     function split<T>(items: T[], make: (items: T[]) => Part, single?: (part: Part) => Part[]): Part[] {
@@ -178,7 +204,7 @@ export async function legacySlices(runDir: string, plan: SlicePlan, rules: Locke
       ({ ...base, entryPoint: { ...screen, requiredApi }, context: [], phase: "wiring" })));
     for (const [i, part] of parts.entries()) {
       const packet = { ...part, packet: i + 1, packets: parts.length };
-      if (estimate([...pending, packet]) > limit) flush();
+      if (estimate([...pending, packet]) > limitFor([...pending, packet].map(item => item.unit.track))) flush();
       pending.push(packet);
     }
   }

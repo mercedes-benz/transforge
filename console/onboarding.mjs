@@ -3,13 +3,16 @@
 // SPDX-License-Identifier: EPL-2.0
 import { el } from "./detail.mjs";
 import { legacyDecisionFields } from "./legacy-decisions.mjs";
+import { zipFilenames } from "./fingerprint-zip.mjs";
+import { playbookRevisionFields } from "./playbook-revision.mjs";
 
 const doc = globalThis.document;
 const option = (value, label, disabled = false) => Object.assign(el("option", label), { value, disabled });
 const modeKeys = ["sameLookAndFeel", "salvageAndDomainGraph", "strictTwinParity"];
+const formCredentialReference = value => value.startsWith("https://") ? { keyVaultSecret: value } : { secretName: value };
 
 /** Returns launcher. */
-export function launcher({ api, session, started }) {
+export function launcher({ api, session, started, project: currentProject }) {
   const open = doc.querySelector("#open-launcher");
   const dialog = doc.querySelector("#launcher");
   const form = doc.querySelector("#launch-form");
@@ -23,10 +26,16 @@ export function launcher({ api, session, started }) {
   const unavailableSetting = doc.querySelector("#legacy-unavailable-setting");
   const unavailableReason = doc.querySelector("#legacy-unavailable-reason");
   const loadLegacyDecisions = legacyDecisionFields(form, api, session);
+  const loadPlaybookRevision = playbookRevisionFields(form, api);
   let catalog;
   let lastProject;
   let replayPreference = false;
+  let fingerprint = 0;
   const creating = () => input("project").value === "__new__";
+  const updatePlaybookRevision = () => {
+    const project = input("project").value, id = input("playbook").value;
+    void loadPlaybookRevision(catalog.playbooks.some(book => book.project === project && book.id === id) ? project : undefined, id);
+  };
   const updateUnavailable = () => {
     unavailableSetting.hidden = creating() || !catalog.playbooks.some(book => book.id === input("playbook").value && book.allowUnavailableLegacyRuntime);
     if (unavailableSetting.hidden) input("legacyUnavailable").checked = false;
@@ -36,13 +45,14 @@ export function launcher({ api, session, started }) {
   };
   const updateLegacyAuth = project => {
     const type = creating() ? input("legacyAuth").value : project?.legacyAuth;
-    for (const [profile, field, name] of [["form", "#form-auth-field", "formSecretName"], ["sso", "#sso-auth-field", "sessionReadySelector"]]) {
-      const active = creating() && type === profile;
+    const browserSession = (creating() ? input("kind").value : project?.kind) === "conversion" && !!type;
+    for (const [activeForType, field, name] of [[type === "form", "#form-auth-field", "formSecretName"], [browserSession, "#sso-auth-field", "sessionReadySelector"]]) {
+      const active = creating() && activeForType;
       doc.querySelector(field).hidden = !active;
       input(name).required = active;
     }
-    input("authMode").disabled = type === "sso";
-    if (type === "sso") input("authMode").value = "interactive-novnc";
+    input("authMode").disabled = browserSession;
+    if (browserSession) input("authMode").value = "interactive-novnc";
     input("oldApplicationUrl").readOnly = !creating() && Boolean(type);
   };
   const updateReplay = () => {
@@ -91,7 +101,8 @@ export function launcher({ api, session, started }) {
     }
     input("target").readOnly = !creating();
     input("crawlPageLimit").value = project?.launch?.operator.crawlPageLimit ?? 2000;
-    input("playbook").replaceChildren(...catalog.playbooks.filter(item => item.kind === kind)
+    const books = catalog.playbooks.filter(item => item.kind === kind && (!item.project || item.project === project?.id));
+    input("playbook").replaceChildren(...books.filter(item => item.project || !books.some(other => other.project && other.id === item.id))
       .map(item => option(item.id, item.title)));
     if ([...input("playbook").options].some(item => item.value === previous)) input("playbook").value = previous;
     if (project?.launch) {
@@ -104,7 +115,6 @@ export function launcher({ api, session, started }) {
     }
     if (creating()) {
       input("legacyAuth").options[1].disabled = kind !== "conversion";
-      input("legacyAuth").options[2].disabled = kind !== "twin";
       if (input("legacyAuth").selectedOptions[0]?.disabled) input("legacyAuth").value = "";
     }
     updateLegacyAuth(project);
@@ -114,15 +124,17 @@ export function launcher({ api, session, started }) {
     }
     updateUnavailable();
     updateReplay();
+    updatePlaybookRevision();
     start.disabled = !input("playbook").value || !input("agentId").value;
   };
-  open.addEventListener("click", async () => {
+  const show = async id => {
     open.disabled = true;
     try {
       catalog = await api("/api/onboarding");
       form.reset();
       lastProject = undefined;
       input("project").replaceChildren(...catalog.projects.map(item => option(item.id, item.name)), option("__new__", "+ Create project"));
+      if (catalog.projects.some(item => item.id === id)) input("project").value = id;
       input("agentId").replaceChildren(...catalog.agents.map(agent =>
         option(agent.id, `${{ codex: "Codex CLI (kind/Crossplane)", devin: "Devin Cloud (ACP)", "claude-code": "Claude Code" }[agent.runtime] ?? agent.label}${
           agent.enabled ? "" : ` — ${agent.disabledReason ?? (agent.runtime === "codex" ? "unavailable" : "not implemented")}`}`, !agent.enabled)));
@@ -138,11 +150,38 @@ export function launcher({ api, session, started }) {
       dialog.showModal();
     } catch (error) { started(undefined, error); }
     finally { open.disabled = false; }
-  });
+  };
+  open.addEventListener("click", () => void show(currentProject?.()));
+  open.addEventListener("launch-project", event => void show(event.detail));
   doc.querySelector("#close-launcher").addEventListener("click", () => dialog.close());
   input("project").addEventListener("change", update);
   input("kind").addEventListener("change", update);
-  input("playbook").addEventListener("change", updateUnavailable);
+  input("playbook").addEventListener("change", () => { updateUnavailable(); updatePlaybookRevision(); });
+  const recommend = async () => {
+    const request = ++fingerprint;
+    const output = doc.querySelector("#stack-recommendation");
+    output.textContent = "";
+    if (!creating()) return;
+    const source = input("source").value.trim();
+    const repository = /^https:\/\/github\.com\//i.test(source) ? source : undefined;
+    const files = [...input("fingerprintFiles").files].slice(0, 20);
+    const names = files.map(file => file.name.slice(0, 128));
+    if (!repository && !names.length) return;
+    try {
+      const archives = await Promise.all(files.filter(file => /\.zip$/i.test(file.name)).map(zipFilenames));
+      const result = await api("/api/detect-stack", { repository, files: [...names, ...archives.flat()].slice(0, 1000), uploads: names });
+      if (request !== fingerprint || source !== input("source").value.trim() || !creating()) return;
+      if ([...input("playbook").options].some(item => item.value === result.playbook)) {
+        input("playbook").value = result.playbook;
+        updateUnavailable();
+        start.disabled = !input("agentId").value;
+      }
+      output.textContent = result.playbook ? `Recommended: ${result.playbook} · ${result.parityEngines.join(", ")}` :
+        "No matching playbook detected. Choose one manually.";
+    } catch { if (request === fingerprint) output.textContent = "Stack recommendation is unavailable."; }
+  };
+  input("source").addEventListener("change", recommend);
+  input("fingerprintFiles").addEventListener("change", recommend);
   input("legacyUnavailable").addEventListener("change", updateUnavailable);
   input("legacyAuth").addEventListener("change", () => {
     if (input("legacyAuth").value !== "sso") input("authMode").value = "none";
@@ -172,10 +211,10 @@ export function launcher({ api, session, started }) {
         const target = operator ? input("target").value || undefined : undefined;
         const auth = input("legacyAuth").value;
         const legacyAuth = auth === "sso" ? { type: auth } :
-          auth === "form" ? { type: auth, secretName: input("formSecretName").value } : undefined;
+          auth === "form" ? { type: auth, ...formCredentialReference(input("formSecretName").value) } : undefined;
         ({ id: project } = await api("/api/projects", { name: input("name").value, kind,
           definition: input("definition").value, source: input("source").value, oldApplicationUrl, target, legacyAuth,
-          sessionReadySelector: auth === "sso" ? input("sessionReadySelector").value : undefined, launch: operator ? selection : undefined }));
+          sessionReadySelector: operator && auth ? input("sessionReadySelector").value : undefined, launch: operator ? selection : undefined }));
         catalog.projects.push({ id: project, name: project, kind, source: input("source").value, oldApplicationUrl, target,
           legacyAuth: legacyAuth?.type, launch: operator ? selection : undefined });
         input("project").add(option(project, project));

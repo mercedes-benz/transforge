@@ -54,11 +54,17 @@ export function drawio(model: ArchitectureModel) {
 }
 
 /** Renders a bounded overview with no active content, references or external assets. */
-export function architectureSvg(model: ArchitectureModel) {
+export function architectureSvg(model: ArchitectureModel, dark = false) {
   const view = layout(model, 9);
+  const ink = dark ? "#e2e8f0" : "#0f172a", muted = dark ? "#94a3b8" : "#475569";
+  const background = dark ? "#111827" : "#f1f5f9", card = dark ? "#1e293b" : "#fff";
   const body = view.lanes.map(({ x, layer, color, total, nodes }) =>
     `<rect x="${x}" y="81" width="${box}" height="33" rx="6" fill="${color}"/><text x="${x + 12}" y="103" fill="white" font-size="15" font-weight="600">${layer} · ${total}</text>` +
-    nodes.map(node => `<rect x="${x}" y="${node.y}" width="${box}" height="${height}" rx="6" fill="#fff" stroke="${color}"/><text x="${x + 12}" y="${node.y + 29}" font-size="14" fill="#0f172a">${escape(short(node.name))}</text>`).join("") +
-    (total > nodes.length ? `<text x="${x + 12}" y="${top + nodes.length * 65 + 13}" font-size="13" fill="#475569">+${total - nodes.length} in editable inventory</text>` : "")).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${view.height}" viewBox="0 0 ${width} ${view.height}" role="img"><title>${title(model)}</title><rect width="100%" height="100%" fill="#f1f5f9"/><g font-family="sans-serif"><text x="28" y="36" fill="#0f172a" font-size="26" font-weight="700">${title(model)}</text><text x="28" y="62" font-size="14" fill="#475569">${escape(summary(model))}</text>${body}</g></svg>\n`;
+    nodes.map(node => `<rect x="${x}" y="${node.y}" width="${box}" height="${height}" rx="6" fill="${card}" stroke="${color}"/><text x="${x + 12}" y="${node.y + 29}" font-size="14" fill="${ink}">${escape(short(node.name))}</text>`).join("") +
+    (total > nodes.length ? `<text x="${x + 12}" y="${top + nodes.length * 65 + 13}" font-size="13" fill="${muted}">+${total - nodes.length} in editable inventory</text>` : "")).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${view.height}" viewBox="0 0 ${width} ${view.height}" role="img"><title>${title(model)}</title><rect width="100%" height="100%" fill="${background}"/><g font-family="sans-serif"><text x="28" y="36" fill="${ink}" font-size="26" font-weight="700">${title(model)}</text><text x="28" y="62" font-size="14" fill="${muted}">${escape(summary(model))}</text>${body}</g></svg>\n`;
+}
+
+export function architectureHtml(model: ArchitectureModel) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title(model)}</title><style>body{margin:0;background:#111827}svg{display:block;width:100%;height:auto}</style></head><body>${architectureSvg(model, true)}</body></html>\n`;
 }

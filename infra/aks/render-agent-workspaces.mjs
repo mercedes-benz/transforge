@@ -70,5 +70,23 @@ if (isolated) {
     toFieldPath: `${transfer}.containers[0].volumeMounts[${agent.volumeMounts.length - 1}].subPath`,
     transforms: [{ type: "string", string: { type: "Format", fmt: "%s/output" } }],
     policy: { fromFieldPath: "Required" } });
+} else {
+  resource.patches.push(
+    { type: "FromCompositeFieldPath", fromFieldPath: "spec.liveOutput",
+      toFieldPath: `${transfer}.containers[0].command[2]`,
+      transforms: [{ type: "string", string: { type: "Format", fmt: "%.0slive-output" } }] },
+    { type: "CombineFromComposite", toFieldPath: `${transfer}.containers[0].volumeMounts[${agent.volumeMounts.length}]`,
+      combine: { variables: [{ fromFieldPath: "spec.liveOutput" }, { fromFieldPath: "spec.runDir" }],
+        strategy: "string", string: { fmt: '%.0s{"name":"transfer","mountPath":"/work/output","subPath":"%s/output"}' } },
+      transforms: [{ type: "convert", convert: { toType: "object", format: "json" } }] },
+  );
 }
+resource.patches.push(
+  { type: "FromCompositeFieldPath", fromFieldPath: "spec.azureWorkloadIdentity",
+    toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[azure.workload.identity/use]",
+    policy: { fromFieldPath: "Optional" } },
+  { type: "FromCompositeFieldPath", fromFieldPath: "spec.azureWorkloadIdentity", toFieldPath: `${transfer}.serviceAccountName`,
+    transforms: [{ type: "string", string: { type: "Format", fmt: "%.0stf4-azure-openai" } }],
+    policy: { fromFieldPath: "Optional" } },
+);
 process.stdout.write(YAML.stringify(composition));

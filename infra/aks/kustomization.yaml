@@ -8,6 +8,8 @@ resources:
   - namespace.yaml
   - postgres.yaml
   - runtime.yaml
+  - console-access.yaml
   - worker-access.yaml
+  - preview-access.yaml
   - fixtures.yaml
   - network.yaml

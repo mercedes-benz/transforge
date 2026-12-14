@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+workflow: tf4.run
+steps:
+  - { id: salvage, title: Collect source evidence, operations: ["prepare", "salvage:"], panels: [timeline] }
+  - { id: convert, title: Generate candidate, operations: ["convert:"], states: [converting], panels: [turns, compiler] }
+  - { id: validate, title: Verify candidate, operations: ["validate:"], panels: [api, browser, images] }
+parityEngines: []
+previews: []

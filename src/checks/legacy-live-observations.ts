@@ -9,6 +9,10 @@ import { screenVerdict } from "../engine/business-parity.ts";
 import { requestLegacy } from "../engine/legacy-session.ts";
 import { type ParityScreen } from "../project/parity-schema.ts";
 import type { CandidateBinding } from "./legacy-evidence.ts";
+import { collectAllScreens, type ShardPlan } from "./parity-collect.ts";
+import { screenDiff } from "./parity-diff.ts";
+import type { ShardReport } from "./parity-aggregate.ts";
+import { ParityMismatchError, parityExcerpt } from "./parity-failure.ts";
 import { signRuntimeEvidence, type RuntimeEvidenceSigner } from "./signed-runtime-evidence.ts";
 
 type Side = "legacy" | "target";
@@ -29,6 +33,9 @@ type Config = {
   targetCapture: Capture;
   canMutate: (action: string) => boolean;
   allowMissingDb?: boolean;
+  collectAllScreens?: boolean;
+  shards?: ShardPlan;
+  onShard?: (report: ShardReport) => void;
 } & ({ keys: Readonly<Record<"stagehand-screen" | "api-parity" | "postgres-db-diff", KeyObject>> } |
   { signEvidence: RuntimeEvidenceSigner });
 const observation = z.strictObject({ status: z.number().int().min(200).max(599).refine(status => status < 300 || status >= 400),
@@ -51,18 +58,21 @@ export async function produceSignedParity(identity: CandidateBinding, cases: Cas
       Object.values(cases).some(group => new Set(group.map(item => item.id)).size !== group.length))
     throw new Error("Live verification requires a pinned candidate and complete case definitions.");
   for (const check of cases.db) if (!config.canMutate(check.id)) throw new Error("Database mutation has not been approved.");
-  const screens = [];
-  for (const { id, screen } of cases.screen) {
+  const screens = config.collectAllScreens ? await collectAllScreens(cases.screen, config) : [];
+  if (!config.collectAllScreens) for (const { id, screen } of cases.screen) {
     const [reference, actual] = await Promise.all([config.legacyCapture(screen), config.targetCapture(screen)]);
     const scored = screenVerdict(reference, actual, config.minSsim);
-    if (!scored.passed) throw new Error("Screen parity did not pass DOM, text and SSIM comparison.");
+    if (!scored.passed) throw new ParityMismatchError(`Screen parity did not pass DOM, text and SSIM comparison for ${id}: ` +
+      `SSIM ${scored.ssim.toFixed(4)} (minimum ${config.minSsim}), DOM score ${scored.dom}, text receipt ${scored.io ? "matches" : "differs"}.`,
+    screenDiff(id, reference, actual, scored, config.minSsim));
     screens.push({ id, ...scored, captureSha256: digest([reference, actual]) });
   }
   const api = [];
   for (const check of cases.api) {
     const [legacy, target] = (await Promise.all([check.legacy(), check.target()])).map(value => observation.parse(value));
     if (!legacy || !target || (check.expectedStatus !== undefined && legacy.status !== check.expectedStatus) || !isDeepStrictEqual(legacy, target))
-      throw new Error("API response status or body did not match.");
+      throw new ParityMismatchError(`API response status or body did not match for ${check.id}: legacy status ${legacy?.status} ` +
+        `${parityExcerpt(legacy?.value)}; target status ${target?.status} ${parityExcerpt(target?.value)}.`);
     api.push({ id: check.id, status: legacy.status, responseSha256: digest(legacy.value) });
   }
   const db = [];
@@ -73,7 +83,7 @@ export async function produceSignedParity(identity: CandidateBinding, cases: Cas
       snapshots[side].push(digest(rows));
       return rows;
     } });
-    if (!result.passed || !Object.values(result.legacy).some(Boolean)) throw new Error("Database changes were empty or did not match.");
+    if (!result.passed || !Object.values(result.legacy).some(Boolean)) throw new ParityMismatchError(`Database changes were empty or did not match for ${check.id}.`);
     db.push({ ...result, snapshots });
   }
   const signer: RuntimeEvidenceSigner = "signEvidence" in config ? config.signEvidence :

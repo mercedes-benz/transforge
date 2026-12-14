@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { Client } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import { z } from "zod";
-import { defaultDatabaseUrl, runtimeDatabaseMigrations } from "../esb/dbos.ts";
+import { databaseUrlFromEnv, runtimeDatabaseMigrations } from "../esb/dbos.ts";
 import { mutationDefinition, mutationDefinitionSha } from "./legacy-mutation-definition.ts";
 
 /** Defines mutation Waiting. */
@@ -20,7 +21,7 @@ export const mutationSubmission = z.strictObject({ stateVersion: sha, actionId: 
 type Approval = z.infer<typeof mutationSubmission> & { runId: string; candidateSha: string; by: string; at: string };
 
 async function withApprovals<T>(fn: (db: Client) => Promise<T>) {
-  const db = new Client({ connectionString: defaultDatabaseUrl, connectionTimeoutMillis: 5000 });
+  const db = new Client({ ...databaseConnection(databaseUrlFromEnv()), ...databaseLimits() });
   await db.connect();
   try {
     if (runtimeDatabaseMigrations()) await db.query(`CREATE TABLE IF NOT EXISTS public.tf4_reviewed_mutation_approval (

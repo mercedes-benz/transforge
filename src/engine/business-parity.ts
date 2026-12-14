@@ -11,7 +11,7 @@ import { graphEmbedder } from "../../modules/graph-domain-builder/embedding.ts";
 import { CrossplaneRunner } from "../agents/crossplane.ts";
 import { modelJobEmbedding } from "../agents/graph-embedding.ts";
 import { salvageOutputSchema } from "../checks/schemas.ts";
-import { defaultDatabaseUrl } from "../esb/dbos.ts";
+import { databaseUrlFromEnv } from "../esb/dbos.ts";
 import { parityScreen, type ParityScreen } from "../project/parity-schema.ts";
 import type { ResolvedProject } from "../project/resolve.ts";
 import { requestLegacy, waitForLegacySignIn } from "./legacy-session.ts";
@@ -58,7 +58,7 @@ export async function readBusinessInventory(resolved: ResolvedProject, runDir: s
 
 /** Returns store Business Inventory. */
 export async function storeBusinessInventory(runId: string, inventory: Inventory, model?: string) {
-  const stored = new PostgresGraph(defaultDatabaseUrl);
+  const stored = new PostgresGraph(databaseUrlFromEnv());
   await stored.save(runId, {
     nodes: inventory.nodes.map(node => ({ id: node.id, name: node.id,
       kind: node.data?.kind === "screen" ? "screen" : node.data?.kind === "business-slice" ? "business-slice" : "legacy-graph",

@@ -11,15 +11,16 @@ import { dirs, writeOutputs } from "./contract.mjs";
 import { captureScreen } from "./interactive-parity.mjs";
 import { discoverLegacy } from "./legacy-discovery.mjs";
 import { discoverLegacyClicks } from "./legacy-discovery-clicks.mjs";
+import { submitLegacyForm } from "./legacy-form-auth.mjs";
 import { replayNetworkPolicy, routeReplay } from "./legacy-replay-network.mjs";
 import { renderedAction } from "./rendered-action.mjs";
-import { observeLegacySession } from "./legacy-session-state.mjs";
+import { initialOpening, observeLegacySession } from "./legacy-session-state.mjs";
 import { captureSignInRegion, writeSignInSnapshot } from "./legacy-signin-snapshot.mjs";
 
 const screenCase = z.strictObject({ kind: z.literal("screen"), legacyPath: z.string().max(400), candidatePath: z.string().max(400),
   read: z.string().min(1).max(120), inputs: z.array(z.strictObject({
     selector: z.string().min(1).max(120), value: z.string().max(120),
-  })).max(8).default([]) });
+  })).max(8).default([]), layout: z.boolean().optional() });
 const actionCase = z.strictObject({ kind: z.literal("rendered-get"), legacyPath: z.string().max(400),
   read: z.string().min(1).max(120), messages: z.string().min(1).max(120) });
 const mutationCase = z.strictObject({ kind: z.literal("mutation"), legacyPath: z.string().max(400),
@@ -33,6 +34,10 @@ export async function legacySession(task, { headless = false, output = dirs.outp
   const { baseline, marker, readySelector, keepaliveMinutes, readOnlyPaths = [], getProbe,
     protectedRoutes, negativeSelectors, entryPath, navigation, crawlClicks = [], visionSelector } = task;
   const url = new URL(baseline);
+  const username = process.env.TF4_FORM_USERNAME;
+  const password = process.env.TF4_FORM_PASSWORD;
+  delete process.env.TF4_FORM_USERNAME;
+  delete process.env.TF4_FORM_PASSWORD;
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
     headless, chromiumSandbox: false, args: ["--window-size=1280,800"] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
@@ -40,7 +45,7 @@ export async function legacySession(task, { headless = false, output = dirs.outp
   const closeSockets = await routeReplay(context, network);
   const page = await context.newPage();
   const probeLog = path.join(output, "legacy-session-probes.ndjson");
-  let probe, attestation, opening = true;
+  let probe, attestation, opening = initialOpening(task);
   const observe = observeLegacySession(page, { url, marker, readySelector, keepaliveMinutes,
     getProbe, protectedRoutes, negativeSelectors, entryPath, operatorPage: () => !opening,
     report: verdict => {
@@ -186,8 +191,14 @@ export async function legacySession(task, { headless = false, output = dirs.outp
     finally { busy = false; }
   }).listen(3771, "127.0.0.1");
   try {
-    await page.goto(entryPath ? new URL(entryPath, url).href : url.href).catch(() => {});
-    opening = false;
+    if (task.form) {
+      await submitLegacyForm(page, url, task.form, username, password);
+      opening = false;
+      await page.goto(url.href, { timeout: 15000 }).catch(() => {});
+    } else {
+      await page.goto(entryPath ? new URL(entryPath, url).href : url.href).catch(() => {});
+      opening = false;
+    }
     while (!finished) {
       if (busy) { await delay(1000); continue; }
       busy = true;

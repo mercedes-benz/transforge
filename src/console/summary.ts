@@ -19,11 +19,61 @@ type Metrics = ReturnType<typeof jobMetrics>;
 const limit = 15_000;
 const waiting = "waiting-for-assets-approval";
 const failureState = (state?: string) => Boolean(state && /^(ERROR|CANCELLED|MAX_RECOVERY_ATTEMPTS_EXCEEDED|blocked|failed)$|-failed$/.test(state));
+const matchesOperation = (operation: string, name: string) =>
+  name.endsWith(":") || name.endsWith("-") ? operation.startsWith(name) : operation === name || operation.startsWith(`${name}-`);
+function substeps(names: readonly string[], workflow: Workflow, reusedStage = false) {
+  return names.map(id => {
+    const recorded = workflow?.steps.findLast(step => matchesOperation(step.name, id));
+    if (!recorded && reusedStage) return { id, status: "passed", reused: true };
+    return { id, status: !recorded ? "pending" : recorded.failed ? "failed" : recorded.finished ? "passed" : "running",
+      ...(recorded && (id === "enterprise:restore-live-recovery" || id === "enterprise:live-recovery-review") && { reused: true }) };
+  });
+}
+const twinFlow = [
+  { id: "analyse", title: "Analyse", operations: ["twin:prepare"], panels: ["timeline"] },
+  { id: "salvage", title: "Salvage", operations: ["twin:salvage-schema"], panels: ["timeline"] },
+  { id: "analyse-domains", title: "Analyse again", operations: ["twin:analyse-domains"], panels: ["timeline"] },
+  { id: "architecture", title: "Architecture", operations: ["twin:architecture-baseline"], panels: [] },
+  { id: "generated-tasks", title: "Generated tasks", operations: ["twin:generated-tasks", "twin:contract-freeze"], panels: [] },
+  { id: "implement", title: "Implement all tasks", operations: ["twin:generate-", "twin:record-candidate"], panels: ["turns"] },
+  { id: "parity", title: "Deploy and test parity", operations: ["twin:compile", "twin:contract", "twin:fixture-preflight",
+    "twin:validate", "twin:promot", "twin:legacy-unavailable"], panels: ["compiler", "contract", "api", "roles", "rows", "browser", "images", "promotion"] },
+] as const;
+
+function twinFlowProgress(workflow: Workflow, data: Evidence) {
+  const transitions = workflow?.twinState?.transitions;
+  const active = transitions?.at(-1);
+  if (transitions && active) return {
+    currentStep: active.stage,
+    steps: twinFlow.map(({ id, title, panels, operations }, index) => {
+      const recorded = transitions.findLast(event => event.stage === id && (index < 4 || event.iteration === active.iteration));
+      const status = id === active.stage && failureState(workflow.state) ? "failed" :
+        recorded?.status === "running" && id !== active.stage ? "pending" : recorded?.status ?? "pending";
+      return { id, title, panels: [...panels], status, substeps: substeps(operations, workflow) };
+    }),
+  };
+  const operations = workflow?.steps ?? [];
+  const matched = (operation: string) => twinFlow.findIndex(step => step.operations.some(prefix => operation.startsWith(prefix)));
+  const latest = Math.max(0, matched(operations.findLast(operation => matched(operation.name) >= 0)?.name ?? ""));
+  const cursor = ["planning-tasks", "waiting_twin_contract", "contract-approval-failed"].includes(data.status?.state ?? "") ? 4 : data.status?.state === "generating" ? 5 :
+    data.status?.state === "compiling" ? 6 : latest;
+  const terminal = workflow?.state === "SUCCESS" || failureState(workflow?.state);
+  const failure = failureState(workflow?.state) || (terminal && failureState(data.status?.state));
+  const last = data.twinPlanning?.iterations.at(-1)?.receipt;
+  return {
+    currentStep: twinFlow[cursor]?.id ?? null,
+    steps: twinFlow.map(({ id, title, panels, operations }, index) => ({ id, title, panels: [...panels], substeps: substeps(operations, workflow),
+      status: id === "salvage" && data.twinPlanning?.domains?.graph.salvaged === false ? "skipped" :
+        index < cursor ? "passed" : index > cursor ? "pending" :
+        last?.result === "candidate-only" || last?.result === "blocked" ? "blocked" :
+          failure ? "failed" : data.status?.state === "waiting_twin_contract" ? "waiting_approval" : terminal ? "passed" : "running" })),
+  };
+}
 
 /** Returns state Version. */
 export function stateVersion(id: string, workflow: Workflow, status: RunStatus) {
   return createHash("sha256").update(JSON.stringify([id, workflow?.state, workflow?.steps.length,
-    workflow?.steps.at(-1), status?.state, status?.at])).digest("hex");
+    workflow?.steps.at(-1), status?.state, status?.at, workflow?.twinState?.transitions.at(-1)?.sequence])).digest("hex");
 }
 
 /** Returns approve Versioned Run. */
@@ -37,24 +87,34 @@ export async function approveVersionedRun(id: string, version: string | undefine
 
 /** Returns step Progress. */
 export function stepProgress(definitions: Definition[], workflow: Workflow, status: RunStatus) {
+  const currentState = status?.state === "waiting_legacy_contract" && !definitions.some(step => step.states.includes("waiting_legacy_contract"))
+    ? "converting-enterprise-draft" : status?.state ?? "";
   const failure = failureState(workflow?.state) || failureState(status?.state);
   const completed = !failure && (status?.state === "completed" || (!status && workflow?.state === "SUCCESS"));
   const matches = definitions.map(step =>
-    step.states.includes(status?.state ?? "") || workflow?.steps.some(operation =>
-      step.operations.some(name => name.endsWith(":") ? operation.name.startsWith(name) :
-        operation.name === name || operation.name.startsWith(`${name}-`))));
-  const current = definitions.findIndex(step => step.states.includes(status?.state ?? ""));
-  const cursor = current >= 0 ? current : Math.max(0, matches.findLastIndex(Boolean));
+    step.states.includes(currentState) || workflow?.steps.some(operation =>
+      step.operations.some(name => matchesOperation(operation.name, name))));
+  const current = definitions.findIndex(step => step.states.includes(currentState));
+  const lastMatch = Math.max(0, matches.findLastIndex(Boolean));
+  const cursor = current >= 0 ? (currentState === "converting-enterprise-draft" && lastMatch > current ? lastMatch : current) : lastMatch;
   const active = Boolean(status || workflow?.steps.length || workflow?.state === "PENDING");
-  const steps = definitions.map(({ id, title, panels, approval }, index) => ({
-    id, title, panels,
-    status: completed || (index < cursor && (status?.state !== "completed-partial" || matches[index])) ? "passed" :
+  const recorded = (name: string) => workflow?.steps.some(step => step.name === name && step.finished && !step.failed);
+  const sourceOnly = recorded("source-only:record") && !recorded("deferred-parity:bind");
+  const recovered = Boolean(workflow?.parentRun || recorded("enterprise:restore-live-recovery") || recorded("enterprise:live-recovery-review"));
+  const steps = definitions.map(({ id, title, panels, approval, operations }, index) => {
+    const stepStatus = sourceOnly && (["auth", "validate"].includes(id) || (id === "replay" && currentState !== "waiting_operator_decisions")) ? "skipped" :
+      completed || (index < cursor && (status?.state !== "completed-partial" || matches[index])) ? "passed" :
       index > cursor || !active ? "pending" :
       failure ? "failed" :
       (approval && status?.state === waiting) || (current === index && status?.state.startsWith("waiting_")) ? "waiting_approval" :
       status?.state === "completed-partial" && !matches[index] ? "pending" :
-      workflow?.state === "SUCCESS" ? "passed" : "running",
-  }));
+      workflow?.state === "SUCCESS" ? "passed" : "running";
+    const directRun = workflow?.steps.some(op => operations.some(name => matchesOperation(op.name, name) &&
+      !name.startsWith("enterprise:restore-") && !name.startsWith("enterprise:live-recovery-")));
+    const reused = recovered && stepStatus === "passed" && index < cursor && !directRun;
+    return { id, title, panels, substeps: substeps(operations, workflow, reused || (recovered && stepStatus === "passed")),
+      status: stepStatus, ...(reused && { reused: true }) };
+  });
   return { steps, currentStep: (completed ? steps.at(-1) : steps[cursor])?.id ?? null };
 }
 
@@ -139,19 +199,28 @@ export async function runSummary({ id, workflow, data, metadata, counts, sample,
   const kindLocal = data.status?.cluster === devLocalReceipt.cluster ||
     workflow?.workflowName === "tf4.run" || workflow?.workflowName === "tf4.twin-generate";
   const preflightFailed = workflow?.steps.some(step => step.name === workerPreflightStep && step.failed);
+  const projected = workflow?.twinState?.transitions.at(-1);
+  const displayState = projected?.outcome === "promoted" ? "completed" : projected?.outcome ??
+    (projected && (projected.status === "waiting_approval" ? "waiting_twin_contract" :
+      projected.gate ? `${projected.gate}-${projected.status}` : projected.stage));
   return {
     id, workflow: workflow?.workflowName ?? metadata?.workflow ?? null, parentRun: workflow?.parentRun,
+    targetStack: workflow?.targetStack,
     ...(kindLocal ? devLocalReceipt : {}),
-    runStatus: compactText((failureState(workflow?.state) ? workflow?.state : data.status?.state ?? workflow?.state) ?? "recorded evidence", 120),
+    runStatus: compactText((failureState(workflow?.state) ? workflow?.state : displayState ?? data.status?.state ?? workflow?.state) ?? "recorded evidence", 120),
     ...(preflightFailed && { failureMessage: "Crossplane preflight failed on the AKS worker. Check worker access to the AgentRun API before retrying." }),
     stateVersion: stateVersion(id, workflow, data.status),
-    ...stepProgress(metadata?.steps ?? [], workflow, data.status),
+    ...(projected && { transitionVersion: projected.sequence, iteration: projected.iteration,
+      gate: projected.gate, outcome: projected.outcome }),
+    ...(projected || data.twinPlanning || data.status?.state === "waiting_twin_contract" ? twinFlowProgress(workflow, data) : stepProgress(metadata?.steps ?? [], workflow, data.status)),
     parityEngines, previews: metadata?.previews ?? [],
+    nfrContractAvailable: "nfrContractAvailable" in data && data.nfrContractAvailable,
     generationPlanRevision: data.generationPlanRevision,
     dispatchRevision: data.dispatchRevision,
     progress: { ...("progress" in data ? data.progress : undefined), started: workflow?.started, finished: workflow?.finished,
       updated: data.status?.at, stopped: workflow?.state === "SUSPENDED" || workflow?.state === "CANCELLED" || data.budgetStopped,
-      failed: failureState(workflow?.state) || failureState(data.status?.state), parity: data.parity ? successCount(checks(data)) : undefined },
+      failed: failureState(workflow?.state) || (projected ? projected.outcome === "failed" || projected.outcome === "interrupted"
+        : failureState(data.status?.state)), parity: data.parity ? successCount(checks(data)) : undefined },
     telemetry: { ...counts, sample, queueDepth, tokens: { used, ...(estimatedTakeoverTokens && { estimatedTakeoverTokens }),
       candidateRun: workflow?.candidateRun,
       budget: data.generationBudget?.perRunRawTokens ?? workflow?.budget ?? metadata?.archivedRuns.find(run => run.id === id)?.budget ?? null,

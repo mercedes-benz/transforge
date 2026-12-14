@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: EPL-2.0
 import { createHash } from "node:crypto";
 import { Client } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import { z } from "zod";
-import { defaultDatabaseUrl, runtimeDatabaseMigrations } from "../esb/dbos.ts";
+import { databaseUrlFromEnv, runtimeDatabaseMigrations } from "../esb/dbos.ts";
 import { nfrChoice, nfrVerifier, type NfrChoice, type NfrDefinition } from "../playbook/nfr-schema.ts";
 import { legacyDecisions } from "../project/legacy-decisions.ts";
 
@@ -70,7 +71,7 @@ export function signNfrContract(runId: string, input: z.infer<typeof nfrSubmissi
 }
 
 async function contractDb<T>(action: (db: Client) => Promise<T>) {
-  const db = new Client({ connectionString: defaultDatabaseUrl, connectionTimeoutMillis: 5000 });
+  const db = new Client({ ...databaseConnection(databaseUrlFromEnv()), ...databaseLimits() });
   await db.connect();
   try {
     if (runtimeDatabaseMigrations()) await db.query(`CREATE TABLE IF NOT EXISTS public.tf4_nfr_contract (

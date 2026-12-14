@@ -1,5 +1,13 @@
+{{! SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited }}
+{{! SPDX-License-Identifier: EPL-2.0 }}
 # Salvage: {{id}} ({{kind}})
 {{instructions}}
+{{#if parityPaths}}
+Project-reviewed legacy read-only paths (do not add to this list):
+{{#each parityPaths}}
+- {{this}}
+{{/each}}
+{{/if}}
 
 Read ONLY these source files (copied under ./source/ with their repository paths):
 {{#each declared}}

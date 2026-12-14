@@ -7,9 +7,9 @@ IFS=$'\n\t'
 
 smoke_agent_workspace() {
   local fake=${TF4_FAKE_IMAGE:-} stage=${TF4_WORKSPACE_STAGE_IMAGE:-}
-  [[ "$fake" =~ ^"$registry.azurecr.io/transforge4/agent-fake"@sha256:[a-f0-9]{64}$ ]] ||
+  [[ "$fake" =~ ^"$registry_host/transforge4/agent-fake"@sha256:[a-f0-9]{64}$ ]] ||
     die "Set TF4_FAKE_IMAGE to the pinned TF4 fake image."
-  [[ "$stage" =~ ^"$registry.azurecr.io/transforge4/runtime"@sha256:[a-f0-9]{64}$ ]] ||
+  [[ "$stage" =~ ^"$registry_host/transforge4/runtime"@sha256:[a-f0-9]{64}$ ]] ||
     die "Set TF4_WORKSPACE_STAGE_IMAGE to the pinned TF4 workspace stage image."
   node infra/aks/render-agent-workspaces.mjs "$stage" | k apply --server-side -f -
   k create configmap agentrun-aks-workspace --from-file=infra/aks/agent-workspace.mjs --dry-run=client -o yaml |

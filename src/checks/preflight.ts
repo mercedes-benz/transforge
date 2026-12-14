@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { Client } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import { parse } from "yaml";
 import { z } from "zod";
 import { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
@@ -14,6 +15,8 @@ import { agentNamespace, kubectl } from "../agents/crossplane.ts";
 import { verifyAgentEgressDns } from "../agents/egress-dns.ts";
 import { legacyUnavailableReason, models } from "../engine/run-options.ts";
 import { loadTwinProject, twinGenerationConfig } from "../engine/twin-generation.ts";
+import { approvedFormSecret } from "../project/legacy-auth.ts";
+import { checkPlaybookCatalog } from "./playbook-catalog.ts";
 import { checkFixtureRoles, checkLegacyReadiness, checkModelTools, checkReleaseHealth, httpPlan, ModelToolRejection, required, resolveFixturePlan, roleId } from "./preflight-http.ts";
 import { dryRunTurns, preflightBrowserTurns, replayPreparation, reportLegacySkips } from "./preflight-workflow.ts";
 
@@ -32,9 +35,14 @@ async function main() {
   let phase = "configuration";
   const report = (stage: string, data: object) => console.log(JSON.stringify({ stage, ...data }));
   try {
-    const { values } = parseArgs({ options: { project: { type: "string" }, "skip-legacy": { type: "boolean" },
+    const { values } = parseArgs({ options: { project: { type: "string" }, catalog: { type: "boolean" }, "skip-legacy": { type: "boolean" },
       "no-model": { type: "boolean" }, "allow-salvage-job": { type: "boolean" },
       "legacy-runtime-unavailable": { type: "string" } } });
+    if (values.catalog) {
+      const playbooks = await checkPlaybookCatalog(process.cwd());
+      report("playbook-catalog", { passed: true, playbooks });
+      return;
+    }
     const unavailable = legacyUnavailableReason.optional().parse(values["legacy-runtime-unavailable"]);
     const skipLegacy = values["skip-legacy"] === true || Boolean(unavailable);
     const noModel = values["no-model"] === true;
@@ -66,8 +74,11 @@ async function main() {
       throw new Error("Project and playbook must match the preflight plan.");
     if (unavailable && !playbook.allowUnavailableLegacyRuntime)
       throw new Error("The playbook does not allow validation without the legacy runtime.");
+    const auth = project.legacyAuth;
+    const formSecret = auth && ("keyVaultSecret" in auth ? approvedFormSecret(project, env) : auth.secretName);
+    if (!unavailable && auth && !formSecret) throw new Error("The legacy form credential binding is not approved.");
     const browser = preflightBrowserTurns(plan.browser, unavailable)
-      .map(turn => ({ ...turn, secretName: turn.secret ? required(env, turn.secret) : project.legacyAuth?.secretName }));
+      .map(turn => ({ ...turn, secretName: auth && "keyVaultSecret" in auth ? formSecret : turn.secret ? required(env, turn.secret) : formSecret }));
     const databaseUrl = required(env, "TF4_DATABASE_URL");
     phase = "worker identity";
     const identity = z.object({ status: z.object({ userInfo: z.object({ username: z.string() }) }) });
@@ -86,7 +97,7 @@ async function main() {
     await check("target-roles", () => checkFixtureRoles(fixture, playbook.iam, env, report, ["target"]));
     if (!skipLegacy) await check("legacy-roles", () => checkFixtureRoles(fixture, playbook.iam, env, report, ["legacy"]));
     await check("receipt-table", async () => {
-      const db = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5000, statement_timeout: 5000 });
+      const db = new Client({ ...databaseConnection(databaseUrl, env), ...databaseLimits({ statement_timeout: 5000 }, env) });
       await db.connect();
       try { await db.query("SELECT assets FROM public.tf4_run_asset_receipts LIMIT 0"); }
       finally { await db.end(); }

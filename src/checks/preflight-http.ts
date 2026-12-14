@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
+import { workloadIdentity } from "../../modules/workload-identity.mjs";
+import { azureOpenAi } from "../agents/azure-openai.ts";
 import { clientAccessToken } from "../../modules/twin-iam-keycloak/index.ts";
 import type { loadTwinPlaybook } from "../../modules/twin-browser-api/playbook.ts";
 
@@ -136,24 +138,25 @@ export class ModelToolRejection extends Error {
 }
 
 export async function checkModelTools(env: NodeJS.ProcessEnv, image: string, model: string, approvedHosts: string[],
-  stockRequiresCustom: boolean, request = fetch) {
+  stockRequiresCustom: boolean, request = fetch, azureToken = () => workloadIdentity("openai", env)()) {
   const mode = z.enum(["stock", "function-only"]).parse(env.CODEX_TOOL_MODE ?? "stock");
   if (env.CODEX_TOOL_MODE === "stock") throw new Error("Stock Codex mode must be unset.");
-  const key = required(env, "TF4_PREFLIGHT_MODEL_API_KEY");
-  const base = url(env.CODEX_RESPONSES_BASE_URL || required(env, "CODEX_BASE_URL"), true);
+  const azure = azureOpenAi("codex", "primary", env);
+  const base = url(azure ? azure.endpoint + "/openai/v1" : env.CODEX_RESPONSES_BASE_URL || required(env, "CODEX_BASE_URL"), true);
   if (!approvedHosts.includes(base.hostname)) throw new Error("Model route is not in the approved DNS configuration.");
   const target = new URL(`${base.href.replace(/\/$/, "")}/responses`);
-  if (env.CODEX_API_VERSION !== undefined)
+  if (!azure && env.CODEX_API_VERSION !== undefined)
     target.searchParams.set("api-version", z.string().regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$(?![\s\S])/).parse(env.CODEX_API_VERSION));
   const schema = capture.parse(JSON.parse(required(env, "TF4_PREFLIGHT_MODEL_SCHEMA")));
   const custom = schema.tools.some(entry => entry.type === "custom");
   if (schema.image !== image || schema.model !== model || schema.mode !== mode ||
     (mode === "function-only" && custom) || (mode === "stock" && stockRequiresCustom && !custom))
     throw new Error("Tool schema capture does not match the planned Codex image, model, or tool mode.");
+  const key = azure ? await azureToken() : required(env, "TF4_PREFLIGHT_MODEL_API_KEY");
   const response = await request(target, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ model, input: "Reply OK.", max_output_tokens: 16, tools: schema.tools, tool_choice: "none", store: false }),
+    body: JSON.stringify({ model: azure?.deployment ?? model, input: "Reply OK.", max_output_tokens: 16, tools: schema.tools, tool_choice: "none", store: false }),
   });
   const status = z.object({ status: z.enum(["completed", "incomplete"]) });
   if (!response.ok) {

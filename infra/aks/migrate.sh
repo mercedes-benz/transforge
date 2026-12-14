@@ -26,7 +26,7 @@ migrate() {
   [[ -z "$(find "$TF4_REVIEWED_RUN_EXPORT" -iname '*.env*' -o -iname '*credential*' -o -iname '*secret*' -o -name .git -o -iname '*.pem' -o -iname '*.key' -o -iname '*cookie*' -o -name '*session-storage*')" ]] ||
     die "Run export contains forbidden filenames."
   image=$(k get deployment console -o jsonpath='{.spec.template.spec.containers[0].image}')
-  [[ "$image" =~ ^"$registry.azurecr.io/transforge4/runtime"@sha256:[a-f0-9]{64}$ ]] ||
+  [[ "$image" =~ ^"$registry_host/transforge4/runtime"@sha256:[a-f0-9]{64}$ ]] ||
     die "Staged Console must reference a TF4 ACR image digest."
   # This Pod has no API credentials, Secrets, or network access other than namespace DNS.
   sed "s|tf4/runtime|$image|" infra/aks/importer.yaml | k create -f -
@@ -38,6 +38,7 @@ migrate() {
   k exec -i postgres-0 -- sh -ceu \
     'export PGPASSWORD=$POSTGRES_PASSWORD; exec pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -h 127.0.0.1 -U postgres -d tf4_import' \
     <"$TF4_REVIEWED_DB_DUMP"
+  k exec -i postgres-0 -- psql -X -v ON_ERROR_STOP=1 -U postgres -d tf4_import < infra/postgres/50-tenant-catalog.sql
   tar -C "$TF4_REVIEWED_RUN_EXPORT" -cf - -- "${runs[@]}" |
     k exec -i state-import -- tar --no-same-owner --no-same-permissions --keep-old-files -xf - -C /import
   (cd -- "$TF4_REVIEWED_RUN_EXPORT"

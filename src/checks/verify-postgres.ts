@@ -2,8 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
+import { seedFailure } from "./deployment-failure.ts";
 import { summarizeSeedRows } from "./legacy-seed-export.ts";
 import { observedSchema } from "./legacy-torque-schema.ts";
+import { runSeedSnapshot, seedInsert } from "./seed-sql.ts";
 import type { VerifyNamespace } from "./verify-kind.ts";
 
 /** Defines postgres Job. */
@@ -33,6 +35,29 @@ export async function preparePostgres(cluster: VerifyNamespace, pod: string, mig
     GRANT USAGE, CREATE ON SCHEMA public TO tf4_migration;
     GRANT USAGE ON SCHEMA public TO tf4_candidate;
   `);
+}
+
+/** Loads reviewed sanitized seed rows into empty migrated tables before freezing. */
+export async function seedFromExport(cluster: VerifyNamespace, pod: string, runDir: string,
+  seedDir = process.env.TF4_VERIFY_SEED_DIR) {
+  const snapshot = await runSeedSnapshot(runDir, seedDir);
+  if (!snapshot) return;
+  const existing = (await psql(cluster, pod, `
+    SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname<>'flyway_schema_history';
+  `)).toString().trim().split("\n").filter(Boolean);
+  const byUpper = new Map(existing.map(name => [name.toUpperCase(), name]));
+  const statements = ["BEGIN;", "SET LOCAL session_replication_role = replica;"], seeded: string[] = [];
+  for (const { table, rows } of snapshot.tables) {
+    const relname = byUpper.get(table.toUpperCase());
+    if (!relname || !rows.length || !/^[a-z0-9_]+$/i.test(relname)) continue;
+    const count = Number((await psql(cluster, pod, `SELECT count(*) FROM public."${relname}";`)).toString().trim());
+    if (count > 0) continue;
+    statements.push(seedInsert(relname, rows));
+    seeded.push(relname);
+  }
+  statements.push("COMMIT;");
+  if (statements.length > 3) await psql(cluster, pod, statements.join("\n")).catch(error => { throw seedFailure(error, seeded); });
 }
 
 /** Returns freeze Postgres. */
@@ -92,8 +117,11 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
   'name', CASE WHEN nspname='public' THEN relname ELSE nspname||'.'||relname END, 'columns', cols)
   ORDER BY nspname,relname),'[]') FROM mapped;
 SELECT format($q$SELECT jsonb_build_object('table', %L, 'row', row_data)
-  FROM (SELECT (SELECT jsonb_object_agg(e.key, CASE WHEN a.atttypid='numeric'::regtype AND jsonb_typeof(e.value)='number'
-      THEN to_jsonb(e.value #>> '{}') ELSE e.value END)
+  FROM (SELECT (SELECT jsonb_object_agg(e.key, CASE
+      WHEN a.atttypid='numeric'::regtype AND jsonb_typeof(e.value)='number' THEN to_jsonb(e.value #>> '{}')
+      WHEN a.atttypid IN ('timestamp'::regtype,'timestamptz'::regtype) AND jsonb_typeof(e.value)='string'
+        THEN to_jsonb(regexp_replace(e.value #>> '{}', '^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2})', '\\1 \\2'))
+      ELSE e.value END)
     FROM jsonb_each(to_jsonb(t)) e JOIN pg_attribute a ON a.attname=e.key AND a.attrelid=%L::regclass) AS row_data
     FROM %I.%I t LIMIT 100001) row_samples
   UNION ALL SELECT jsonb_build_object('table', %L, 'row', NULL)$q$, c.relname, format('%I.%I',n.nspname,c.relname),

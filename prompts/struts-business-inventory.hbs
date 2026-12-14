@@ -1,3 +1,5 @@
+{{! SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited }}
+{{! SPDX-License-Identifier: EPL-2.0 }}
 Read the provided Struts configuration and source files. Record only business workflows and dependencies you can cite. Represent actions, forms, views, service calls, roles, and state mutations as linked nodes. Preserve forward names, path parameters, navigation branches, and user-visible validation. Cite every node and link. Never include credentials, session data, or production records.
 
 For each discovered business slice add a cited node with data {"kind":"business-slice"}. Link each slice to its screens using "has-screen". Each cited screen node has data {"kind":"screen","legacyPath":"/context/action.do?method=read","candidatePath":"/matching/path","read":"<CSS selector for observed output>","inputs":[]}. Use only read-only legacy screens that you can trace to the source. Use the same selectors and synthetic values for inputs on both sides; each input has selector and value. Never represent a mutating action as a read-only screen. Do not omit a slice merely because it has no known read-only evidence.

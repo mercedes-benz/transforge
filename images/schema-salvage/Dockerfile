@@ -14,6 +14,8 @@ WORKDIR /app
 COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY package.json ./
+COPY src/config/env.ts ./src/config/
+COPY modules/database-connection.ts modules/workload-identity.mjs ./modules/
 COPY modules/graph-domain-builder ./modules/graph-domain-builder
 COPY modules/salvage-java-decompiler ./modules/salvage-java-decompiler
 COPY images/schema-salvage/liquibase.mjs ./images/schema-salvage/liquibase.mjs

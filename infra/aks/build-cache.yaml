@@ -1,0 +1,28 @@
+# Binds the operator-populated dependency cache share; candidate builds only ever mount it read-only.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: tf4-build-cache}
+spec:
+  capacity: {storage: 100Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: {name: tf4-build-cache, namespace: transforge4}
+  mountOptions: [dir_mode=0750, file_mode=0640, uid=1000, gid=1000, nosharesock]
+  csi:
+    driver: file.csi.azure.com
+    readOnly: false
+    volumeHandle: tf4-build-cache
+    volumeAttributes: {shareName: tf4-build-cache}
+    nodeStageSecretRef: {name: tf4-build-cache-share, namespace: transforge4}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: tf4-build-cache, namespace: transforge4}
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: tf4-build-cache
+  resources: {requests: {storage: 100Gi}}

@@ -1,10 +1,10 @@
 // Implements playbook.
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
-import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { z } from "zod";
 import { documentationConfig } from "../doc-runner/index.ts";
+import { readPlaybookAsset } from "../playbook-asset-paths.ts";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,79}$/);
 const relative = z.string().regex(/^\/(?!\/)[^\r\n]*$/);
@@ -38,6 +38,9 @@ export const twinPlaybookSchema = z.strictObject({
   generation: generation.optional(),
   allowUnavailableLegacyRuntime: z.boolean().optional(),
   presentationArchitecture: z.strictObject({ rawTokenBudget: z.number().int().min(1).max(50000) }).optional(),
+  taskPlanning: z.strictObject({ maxIterations: z.number().int().min(1).max(5) }).optional(),
+  goldenMaster: z.strictObject({ database: z.array(id).min(1).max(100)
+    .refine(checks => new Set(checks).size === checks.length, "Database checks must be unique.") }).optional(),
   gate: z.array(z.strictObject({ id, tool: z.enum(["maven", "npm"]), directory: z.string().min(1) })).min(1),
   endpoints: pair(envName),
   iam: z.strictObject({ issuer: envName, clients: z.record(id, z.strictObject({ clientId: envName, secret: envName })) }),
@@ -59,9 +62,16 @@ export const twinPlaybookSchema = z.strictObject({
     minimum: z.strictObject({ ssim: z.number().gt(0).max(1), dom: z.number().gt(0).max(1), cssLayout: z.number().gt(0).max(1) }),
   }).optional(),
   documentation: documentationConfig.optional(),
-});
+}).refine(value => !value.goldenMaster || (value.browser.length > 0 && value.browser.length <= 100 && value.api.length <= 100 &&
+  [value.api, value.browser].every(checks => new Set(checks.map(check => check.id)).size === checks.length)),
+"Golden Master requires bounded HTTP and browser coverage with unique IDs.");
 
 /** Load Twin Playbook. */
 export async function loadTwinPlaybook(file: string, contents?: string) {
-  return twinPlaybookSchema.parse(parse(contents ?? await readFile(file, "utf8")));
+  return twinPlaybookSchema.parse(parse(contents ?? await readPlaybookAsset(file)));
+}
+
+export function twinGenerationBudget(config: Pick<z.infer<typeof generation>, "rawTokenBudget" | "outputs" | "slices">,
+  presentationBudget = 0, iterations = 1) {
+  return iterations * config.rawTokenBudget * (config.slices ? config.outputs.length : 1) + (iterations + 1) * presentationBudget;
 }

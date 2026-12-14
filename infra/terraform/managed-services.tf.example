@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+module "managed_services" {
+  source = "./modules/managed-services"
+
+  resource_group             = "<resource-group-name>"
+  location                   = "<azure-region>"
+  tenant_id                  = "<entra-tenant-id>"
+  oidc_issuer                = "<aks-oidc-issuer-url>"
+  agent_namespace            = "<agent-namespace>"
+  agent_service_account      = "<agent-service-account>"
+  identity_name              = "<workload-managed-identity-name>"
+  openai_account_name        = "<globally-unique-model-account-name>"
+  postgres_server_name       = "<globally-unique-postgres-server-name>"
+  postgres_database_name     = "<database-name>"
+  postgres_sku               = "<postgres-tier-and-size>"
+  postgres_storage_mb        = 32768
+  postgres_subnet_id         = "<postgres-delegated-subnet-resource-id>"
+  postgres_dns_zone_id       = "<postgres-private-dns-zone-resource-id>"
+  blob_account_name          = "<globally-unique-blob-account-name>"
+  private_endpoint_subnet_id = "<private-endpoint-subnet-resource-id>"
+  openai_dns_zone_id         = "<openai-private-dns-zone-resource-id>"
+  blob_dns_zone_id           = "<blob-private-dns-zone-resource-id>"
+
+  openai_deployments = {
+    "<deployment-name>" = {
+      model    = "<azure-openai-model-name>"
+      version  = "<pinned-model-version>"
+      sku      = "<deployment-sku>"
+      capacity = 1
+    }
+  }
+
+  postgres_admin_group = {
+    object_id = "<entra-admin-group-object-id>"
+    name      = "<entra-admin-group-name>"
+  }
+}

@@ -22,10 +22,14 @@ spec:
               type: object
               required: [runtime, image, runDir, timeoutSeconds, rawTokenBudget]
               x-kubernetes-validations:
-                - rule: "has(self.secretName) == (self.runtime == 'codex' || self.runtime == 'embedding' || self.runtime == 'signin-vision' || self.runtime == 'claude-code' || has(self.stagehandTargetImage))"
-                  message: "Only model turns may reference an LLM Secret, and they require it."
+                - rule: "has(self.secretName) == ((self.runtime == 'codex' && !has(self.azureWorkloadIdentity)) || self.runtime == 'embedding' || self.runtime == 'signin-vision' || self.runtime == 'claude-code' || has(self.stagehandTargetImage))"
+                  message: "Model turns require an LLM Secret unless Codex uses Azure Workload Identity."
+                - rule: "!has(self.azureWorkloadIdentity) || self.runtime == 'codex'"
+                  message: "Only Codex may use the Azure Workload Identity."
                 - rule: "!has(self.secretName) || self.secretName != 'tf4-git'"
                   message: "Git publication credentials are not available to AgentRuns."
+                - rule: "!has(self.formSecretName) || self.runtime == 'legacy-browser'"
+                  message: "Only isolated legacy browser sessions may receive form credentials."
                 - rule: >-
                     self.runtime != 'embedding' || (self.secretName == 'tf4-llm' &&
                     (self.image == 'tf4/agent-embedding:0.1.0' ||
@@ -39,6 +43,8 @@ spec:
                   message: "Only the browser controller may start a Stagehand target sidecar."
                 - rule: "has(self.assetConfigMap) == (has(self.assetItems) && has(self.assetOptional))"
                   message: "An asset ConfigMap requires the projection items and mount policy."
+                - rule: "!has(self.skillProjection) || (self.runtime in ['codex', 'fake'] && has(self.assetConfigMap) && self.skillProjection.name == self.assetConfigMap)"
+                  message: "Codex skills must use the AgentRun's own asset ConfigMap."
                 - rule: "!has(self.vncImage) || has(self.stagehandTargetImage) || self.runtime == 'legacy-browser'"
                   message: "Remote display is only supported on Stagehand controllers or isolated legacy sessions."
                 - rule: "has(self.stagehandVncTargetImage) == (has(self.stagehandTargetImage) && has(self.vncImage)) && (!has(self.stagehandVncTargetImage) || self.stagehandVncTargetImage == self.stagehandTargetImage)"
@@ -56,8 +62,12 @@ spec:
                 runDir: { type: string, pattern: '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$', description: "Path under /tf4-runs; contains input/, workspace/, output/." }
                 timeoutSeconds: { type: integer, minimum: 30, maximum: 7200 }
                 rawTokenBudget: { type: integer, minimum: 1 }
+                contextManifestSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
                 quiesceRequest: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' }
                 secretName: { type: string, minLength: 1 }
+                formSecretName: { type: string, pattern: '^tf4-legacy-form-[a-z0-9]([-a-z0-9]{0,45}[a-z0-9])?$' }
+                liveOutput: { type: string, enum: ["enabled"], description: "Publish /work/output to the runs volume while the agent runs." }
+                azureWorkloadIdentity: { type: string, enum: ["true"] }
                 stagehandTargetImage: { type: string, maxLength: 512, pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@-]*$' }
                 stagehandVncTargetImage: { type: string, maxLength: 512, pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@-]*$' }
                 vncImage: { type: string, pattern: '^(tf4/agent-vnc:0[.]1[.]0|[a-z0-9]{5,50}[.]azurecr[.]io/transforge4/agent-vnc@sha256:[a-f0-9]{64})$' }
@@ -71,7 +81,22 @@ spec:
                     required: [key, path]
                     properties:
                       key: { type: string, pattern: '^[a-z0-9][a-z0-9.-]{0,119}$' }
-                      path: { type: string, pattern: '^(agent|skills|prompts)/[a-z0-9][a-z0-9.-]{0,99}$' }
+                      path: { type: string, pattern: '^((agent|skills|prompts)/[a-z0-9][a-z0-9.-]{0,99}|skills/[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?/SKILL[.]md)$' }
+                skillProjection:
+                  type: object
+                  required: [name, items]
+                  properties:
+                    name: { type: string, pattern: '^tf4-(twin-)?assets-[a-f0-9]{24}$' }
+                    items:
+                      type: array
+                      minItems: 1
+                      maxItems: 31
+                      items:
+                        type: object
+                        required: [key, path]
+                        properties:
+                          key: { type: string, pattern: '^skills-[a-z0-9-]{1,64}-skill[.]md$' }
+                          path: { type: string, pattern: '^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?/SKILL[.]md$' }
                 env: { type: object, additionalProperties: { type: string }, description: "Non-secret settings; the engine writes them to input/env.json (patch-and-transform cannot iterate maps)." }
             status:
               type: object

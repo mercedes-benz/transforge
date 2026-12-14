@@ -24,7 +24,7 @@ declare -A images=()
 source infra/aks/build.sh
 
 render() {
-  cp -- infra/aks/{kustomization,namespace,postgres,runtime,worker-access,fixtures,network}.yaml "$work"
+  cp -- infra/aks/{kustomization,namespace,postgres,runtime,console-access,worker-access,preview-access,fixtures,network}.yaml "$work"
   if [[ -n "${TF4_RUNS_STORAGE_CLASS:-}" ]]; then
     [[ "$TF4_RUNS_STORAGE_CLASS" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "Invalid StorageClass name."
     sed -i "s/storageClassName: azurefile-csi-premium/storageClassName: $TF4_RUNS_STORAGE_CLASS/" "$work/runtime.yaml"
@@ -34,7 +34,7 @@ render() {
       printf 'images:\n'
       local name
       for name in runtime nfr-fixtures postgres mailpit; do
-        printf '  - name: tf4/%s\n    newName: %s.azurecr.io/transforge4/%s\n    digest: %s\n' "$name" "$registry" "$name" "${images[$name]}"
+        printf '  - name: tf4/%s\n    newName: %s/transforge4/%s\n    digest: %s\n' "$name" "$registry_host" "$name" "${images[$name]}"
       done
     } >>"$work/kustomization.yaml"
   fi
@@ -66,6 +66,11 @@ connect() {
     die "Kubeconfig does not point to the dedicated TF4 cluster."
 }
 
+resolve_registry() {
+  registry_host=$(az acr show --subscription "$TF4_AZURE_SUBSCRIPTION" --name "$registry" --query loginServer -o tsv)
+  [[ "$registry_host" =~ ^[a-z0-9]+([.-][a-z0-9]+)+$ ]] || die "ACR did not return a valid login server."
+}
+
 secret_manifest() {
   node --input-type=module -e '
     const [name, namespace, ...keys] = process.argv.slice(1);
@@ -85,6 +90,23 @@ configure_runs_smb() {
   k patch pv "$pv" --type merge -p '{"spec":{"mountOptions":["uid=1000","gid=1000","dir_mode=0750","file_mode=0640","mfsymlinks","actimeo=30","nosharesock","vers=3.0","seal"]}}'
 }
 
+configure_console_capacity() {
+  local kubeconfig=${TF4_KUBECONFIG:-$work/aks} context=${TF4_KUBE_CONTEXT:-$cluster} addresses
+  addresses=$({
+    kubectl --kubeconfig "$kubeconfig" --context "$context" -n default get svc kubernetes -o jsonpath='{.spec.clusterIP}{"\n"}'
+    kubectl --kubeconfig "$kubeconfig" --context "$context" -n default get endpointslice -l kubernetes.io/service-name=kubernetes -o jsonpath='{range .items[*]}{range .endpoints[*]}{.addresses[*]}{"\n"}{end}{end}'
+  })
+  node --input-type=module -e '
+    import {isIP} from "node:net";
+    const ips = [...new Set(process.argv[1].trim().split(/\s+/))];
+    if (!ips.length || ips.some(ip => !isIP(ip))) throw Error("Invalid AKS API endpoint");
+    process.stdout.write(JSON.stringify({apiVersion:"networking.k8s.io/v1",kind:"NetworkPolicy",
+      metadata:{name:"console-kubernetes-api"},spec:{podSelector:{matchLabels:{app:"console"}},policyTypes:["Egress"],
+      egress:[{to:ips.map(ip=>({ipBlock:{cidr:ip+(isIP(ip)===4?"/32":"/128")}})),ports:[{protocol:"TCP",port:443}]}]}}));
+  ' "$addresses" | k apply --server-side -f -
+  k set env deployment/console "TF4_AZURE_CLUSTER=$cluster"
+}
+
 case "$1" in
   check)
     render >/dev/null
@@ -97,9 +119,10 @@ case "$1" in
     [[ -n ${POSTGRES_PASSWORD:-} ]] || die "Provide POSTGRES_PASSWORD via the environment."
     [[ -z "$(git status --short)" ]] || die "Build from a clean reviewed commit."
     digest_pin='@sha256:[a-f0-9]{64}$'
-    [[ ${TF4_MAILPIT_IMAGE:-} =~ ^"$registry.azurecr.io/transforge4/mailpit"$digest_pin ]] ||
-      die "Set the digest-pinned ACR import in TF4_MAILPIT_IMAGE."
     connect
+    resolve_registry
+    [[ ${TF4_MAILPIT_IMAGE:-} =~ ^"$registry_host/transforge4/mailpit"$digest_pin ]] ||
+      die "Set the digest-pinned ACR import in TF4_MAILPIT_IMAGE."
     k --request-timeout=10s get secret tf4-image-pull -o name
     existing=$(k --request-timeout=10s get statefulset/postgres deployment/console deployment/worker --ignore-not-found -o name)
     [[ -z "$existing" ]] || die "Runtime already exists. This kit does not overwrite an existing runtime."
@@ -115,17 +138,19 @@ case "$1" in
     secret_manifest postgres-bootstrap POSTGRES_PASSWORD |
       k apply --server-side --field-manager=tf4-aks-kit -f - >/dev/null
     k apply -f "$work/core.yaml"
+    configure_console_capacity
     k apply -f infra/aks/calico-metadata-deny.yaml
     configure_runs_smb
     k rollout status statefulset/postgres --timeout=5m
     for name in agent-controller-browser agent-vnc agent-codex agent-embedding; do
-      printf '%s.azurecr.io/transforge4/%s@%s\n' "$registry" "$name" "${images[$name]}"
+      printf '%s/transforge4/%s@%s\n' "$registry_host" "$name" "${images[$name]}"
     done
     printf '%s\n' "Staged only. Console, worker, and fixtures remain at zero replicas. No Ingress or Crossplane resources applied."
     ;;
   migrate)
     [[ ${TF4_ACK_OFFLINE_RESTORE:-} == transforge4 ]] || die "Set TF4_ACK_OFFLINE_RESTORE=transforge4 after reviewing the handoff."
     connect
+    resolve_registry
     # shellcheck source=infra/aks/migrate.sh
     source infra/aks/migrate.sh
     migrate
@@ -159,13 +184,16 @@ case "$1" in
   workspace-smoke)
     [[ ${TF4_ACK_RUNTIME_SECRETS:-} == transforge4 ]] || die "Set TF4_ACK_RUNTIME_SECRETS=transforge4."
     connect
+    resolve_registry
     source infra/aks/workspace-smoke.sh
     smoke_agent_workspace
     ;;
   worker)
     [[ ${TF4_ACK_RUNTIME_SECRETS:-} == transforge4 ]] || die "Set TF4_ACK_RUNTIME_SECRETS=transforge4."
     connect
+    resolve_registry
     source infra/aks/runtime-database.sh
+    source infra/aks/publication.sh
     source infra/aks/worker-rollout.sh
     rollout_worker
     ;;

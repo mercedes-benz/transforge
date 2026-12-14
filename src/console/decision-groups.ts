@@ -8,7 +8,7 @@ import { dependencyMatches } from "../checks/legacy-architecture.ts";
 import type { readOperatorDecisionsReview } from "../engine/operator-decisions.ts";
 import type { ArchitectureContract } from "../project/architecture.ts";
 import { loadProject } from "../project/schema.ts";
-import { containedFile } from "./artifacts.ts";
+import { containedPlaybook } from "./metadata.ts";
 import { projectDefinition } from "./project-directory.ts";
 
 const javaPrefix = z.string().regex(/^[\w$]+(?:\.[\w$]+)*$/).max(160);
@@ -102,7 +102,7 @@ export function groupOperatorDecisions(review: Review, rawMap: unknown, architec
 /** Returns operator Decision Groups. */
 export async function operatorDecisionGroups(repo: string, review: Review, workflow?: { playbookId?: string; project?: string }, defaults = false) {
   const [file, project] = await Promise.all([
-    workflow?.playbookId && containedFile(repo, `playbooks/${workflow.playbookId}.libraries.yaml`),
+    workflow?.playbookId && containedPlaybook(repo, workflow.playbookId, ".libraries.yaml"),
     workflow?.project && projectDefinition(repo, workflow.project),
   ]);
   const [map, architecture] = await Promise.all([

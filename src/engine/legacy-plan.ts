@@ -4,17 +4,18 @@
 import { inventoryKinds, type InventoryKind, type LegacyInventory } from "../../modules/legacy-inventory/index.ts";
 
 /** Track Archetypes. */
-export const trackArchetypes = ["api", "ui", "batch", "scheduler", "file-exchange", "data-migration"] as const;
+export const trackArchetypes = ["api", "ui", "batch", "scheduler", "file-exchange", "data-migration", "shared"] as const;
 /** Describes track Archetype. */
 export type TrackArchetype = typeof trackArchetypes[number];
 /** Describes legacy Track. */
-export type LegacyTrack = { id: string; archetype: TrackArchetype; dependsOn: readonly string[] };
+export type LegacyTrack = { id: string; archetype: TrackArchetype; dependsOn: readonly string[]; globs?: readonly string[] };
 
 const owner: Record<InventoryKind, TrackArchetype> = {
   action: "api", screen: "ui", form: "api", validation: "api", table: "data-migration", error: "api",
   batch: "batch", scheduler: "scheduler", "file-exchange": "file-exchange",
 };
-type Unit = { id: string; track: string; kind: InventoryKind; dependsOn: string[] };
+type Unit = { id: string; track: string; kind: InventoryKind | "file"; dependsOn: string[] };
+export type LegacyPlanNode = Omit<LegacyInventory["nodes"][number], "kind"> & { kind: Unit["kind"] };
 
 /** Plan Legacy Inventory. */
 export function planLegacyInventory(inventory: LegacyInventory, tracks: readonly LegacyTrack[]) {

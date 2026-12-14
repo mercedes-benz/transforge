@@ -3,6 +3,26 @@
 -- SPDX-License-Identifier: EPL-2.0
 \set ON_ERROR_STOP on
 BEGIN;
+DO $$
+DECLARE
+  allowlist text := current_setting('azure.extensions', true);
+  required text;
+BEGIN
+  FOREACH required IN ARRAY ARRAY['age', 'vector'] LOOP
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_available_extensions WHERE name = required) THEN
+      RAISE EXCEPTION 'Graph extension "%" is unavailable on this PostgreSQL server.', required
+        USING HINT = 'On Flexible Server, use a PostgreSQL version and region that support the extension.';
+    END IF;
+    IF allowlist IS NOT NULL AND NOT EXISTS (
+      SELECT FROM pg_catalog.unnest(pg_catalog.string_to_array(allowlist, ',')) AS item(extension_name)
+      WHERE pg_catalog.lower(pg_catalog.btrim(extension_name)) = required
+    ) THEN
+      RAISE EXCEPTION 'Graph extension "%" is not allowed by azure.extensions.', required
+        USING HINT = 'A Flexible Server administrator must allow-list AGE and VECTOR before migration.';
+    END IF;
+  END LOOP;
+END
+$$;
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS age;
 CREATE TABLE IF NOT EXISTS public.tf4_domain_graphs (

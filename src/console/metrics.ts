@@ -4,9 +4,10 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Pool } from "pg";
+import { databaseConnection, databaseLimits } from "../../modules/database-connection.ts";
 import { z } from "zod";
 import { localAgentContext } from "../agents/crossplane.ts";
-import { defaultDatabaseUrl, runtimeDatabaseMigrations } from "../esb/dbos.ts";
+import { databaseUrlFromEnv, runtimeDatabaseMigrations } from "../esb/dbos.ts";
 
 const exec = promisify(execFile);
 const pods = z.object({ items: z.array(z.object({ metadata: z.object({
@@ -61,8 +62,8 @@ const runningPods = () => kube(["get", "pods", "-n", "tf4", "--field-selector=st
   .then(data => pods.parse(data));
 
 /** Returns job Metrics. */
-export function jobMetrics(databaseUrl = defaultDatabaseUrl, observeKubernetes = true) {
-  const pool = new Pool({ connectionString: databaseUrl, max: 2, connectionTimeoutMillis: 4000, statement_timeout: 4000 });
+export function jobMetrics(databaseUrl = databaseUrlFromEnv(), observeKubernetes = true) {
+  const pool = new Pool({ ...databaseConnection(databaseUrl), ...databaseLimits({ max: 2, connectionTimeoutMillis: 4000, statement_timeout: 4000 }) });
   pool.on("error", () => {});
   const ready = (runtimeDatabaseMigrations() ? pool.query(`CREATE TABLE IF NOT EXISTS tf4_console_job_samples (
     job text NOT NULL, pod text NOT NULL, sampled_at timestamptz NOT NULL,

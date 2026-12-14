@@ -5,6 +5,7 @@ import { cp, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { iterationDecision } from "../../modules/decision-rules/index.ts";
 import { BudgetExceeded, type Agent } from "../agents/agent.ts";
+import { executionPolicy } from "../config/env.ts";
 import { checkSalvage } from "../checks/salvage.ts";
 import type { BrowserBlocks } from "../blocks/browser.ts";
 import type { Peers } from "../checks/crossref.ts";
@@ -14,8 +15,6 @@ import { removeTree, writeJson } from "./fsutil.ts";
 import { salvagePrompt, summarizeSalvage } from "./prompts.ts";
 import type { Stage, SalvageSummary } from "./types.ts";
 
-const maxAgentRetries = 2;
-
 /** Agent decode → independent check, retrying with the check's errors; returns the verified summary. */
 export async function salvageStage(stage: Stage, resolved: ResolvedProject, runDir: string, agent: Agent, only: string[] | undefined,
   reuse: { runDir: string; redo: string[] } | undefined, blocks: BrowserBlocks): Promise<SalvageSummary> {
@@ -24,6 +23,7 @@ export async function salvageStage(stage: Stage, resolved: ResolvedProject, runD
   const summary: SalvageSummary = { counts: {}, hashes: {}, mediaHashes: [], summaries: {}, failures: {} };
   const sourceRoot = path.join(runDir, "source");
   const read = async (file: string) => readFile(path.join(sourceRoot, file)).catch(() => undefined);
+  const maxAgentRetries = executionPolicy().limits.salvageRetries;
   const decide = (attempt: number, passed: boolean) => iterationDecision({
     iteration: attempt + 1, passed, maxIterations: maxAgentRetries + 1, repeatedRounds: 0, stagnationWindow: 0,
   });
@@ -55,7 +55,8 @@ export async function salvageStage(stage: Stage, resolved: ResolvedProject, runD
       const reused = await stage.run(`salvage:${category.id}:reuse`, async () => {
         await removeTree(workspace);
         await cp(path.join(reuse.runDir, "salvage", category.id), workspace, { recursive: true });
-        return checkSalvage({ workspace, category: category.id, kind: category.kind, output: category.output, declared, read, definitionPattern: category.definitionPattern, options, peers });
+        return checkSalvage({ workspace, category: category.id, kind: category.kind, output: category.output,
+          declared, read, definitionPattern: category.definitionPattern, options, peers, frameAttribute: category.frameAttribute });
       });
       if (reused.ok) { await record(reused); verified = true; } else errors = reused.problems;
     }
@@ -65,7 +66,8 @@ export async function salvageStage(stage: Stage, resolved: ResolvedProject, runD
         await mkdir(path.join(workspace, "salvaged", category.id), { recursive: true });
         try {
           await agent.run({ label: `salvage-${category.id}-${attempt}`, cwd: workspace,
-            prompt: await salvagePrompt(category, declared, errors, peerFiles, stage.assets) }, { perTurnRawTokens: 0 });
+            prompt: await salvagePrompt(category, declared, errors, peerFiles, stage.assets,
+              category.id === resolved.playbook.interactiveParity?.inventory ? resolved.project.parityReadOnlyPaths : undefined) }, { perTurnRawTokens: 0 });
           return { ok: true, error: "" };
         } catch (error) {
           if (error instanceof BudgetExceeded) return { ok: false, error: error.message };
@@ -75,7 +77,7 @@ export async function salvageStage(stage: Stage, resolved: ResolvedProject, runD
       if (!turn.ok) { errors = [turn.error]; break; }
       const check = await stage.run(`salvage:${category.id}:check:${attempt}`, async () => {
         const result = await checkSalvage({ workspace, category: category.id, kind: category.kind, output: category.output,
-          declared, read, definitionPattern: category.definitionPattern, options, peers });
+          declared, read, definitionPattern: category.definitionPattern, options, peers, frameAttribute: category.frameAttribute });
         return { ...result, next: await decide(attempt, result.ok) };
       });
       errors = check.problems;

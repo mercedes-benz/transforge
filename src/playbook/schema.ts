@@ -1,10 +1,10 @@
 // Implements schema.
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { historicalFrameAttribute, readPlaybookAsset } from "../../modules/playbook-asset-paths.ts";
 import { dispatchProofProfile } from "../checks/legacy-dispatch-pairs.ts";
 import { documentationConfig } from "../../modules/doc-runner/index.ts";
 import { trackArchetypes } from "../engine/legacy-plan.ts";
@@ -35,9 +35,18 @@ const modelSlot = z.enum(["primary", "secondary"]);
 const defaultAgentImages = { codex: "tf4/agent-codex:0.1.0", fake: "tf4/agent-fake:0.1.0",
   "validator-browser": "tf4/agent-validator-browser:0.1.0", "controller-browser": "tf4/agent-controller-browser:0.1.0" };
 
+const semver = z.string().regex(/^\d+\.\d+\.\d+$/);
+const javaStack = z.strictObject({ java: z.number().int().positive(), springBoot: semver, react: semver });
+const dotnetStack = z.strictObject({ dotnet: z.number().int().min(10), aspnetCore: semver, react: semver });
+/** Describes the playbook target stack. */
+export type TargetStack = z.infer<typeof javaStack> | z.infer<typeof dotnetStack>;
+
 /** Defines playbook Schema. */
 export const playbookSchema = z.strictObject({
   id, title: z.string().min(1),
+  targetStack: z.union([javaStack, dotnetStack]).optional(),
+  parityEngines: z.array(z.enum(["spider", "stagehand", "jmeter"])).max(3)
+    .refine(engines => new Set(engines).size === engines.length).optional(),
   skills: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/)).max(30).optional(),
   spec: z.strictObject({ nfrSchema, svfPdf: z.strictObject({
     nfr: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
@@ -45,7 +54,15 @@ export const playbookSchema = z.strictObject({
     endpoint: z.literal("/v1/render"),
   }).optional() }).refine(spec => !spec.svfPdf ||
     spec.nfrSchema.some(row => row.id === spec.svfPdf?.nfr && row.twinModule === "headless-pdf")).optional(),
-  interactiveParity: z.strictObject({ inventory: id, minSsim: z.number().min(0.98).max(1) }).optional(),
+  interactiveParity: z.strictObject({ inventory: id, minSsim: z.number().min(0.98).max(1), remoteOnly: z.literal(true).optional() }).optional(),
+  legacyInventory: z.enum(["laravel", "dotnet"]).optional(),
+  layoutContext: z.strictObject({
+    templateRoot: z.string().regex(/^(?!.*\.\.)[\w./-]{1,120}$/), templateExtension: z.string().regex(/^[\w.-]{1,20}$/),
+    nameSeparator: z.string().min(1).max(4),
+    references: z.array(z.string().max(200).refine(source => {
+      try { return new RegExp(`${source}|`).exec("")!.length === 2; } catch { return false; }
+    }, "a template reference needs exactly one capture group")).min(1).max(20),
+  }).optional(),
   legacyDispatch: z.strictObject({
     strategy: z.literal("struts-selector-evidence"),
     proofs: dispatchProofProfile.optional(),
@@ -61,12 +78,17 @@ export const playbookSchema = z.strictObject({
       targetArgument: z.number().int().min(0).max(16),
     }).refine(helper => helper.pathArgument !== helper.targetArgument)).max(30),
   }).optional(),
-  tracks: z.array(z.strictObject({ id, archetype: z.enum(trackArchetypes), dependsOn: z.array(id).default([]) })).min(1).max(20).optional(),
+  tracks: z.array(z.strictObject({ id, archetype: z.enum(trackArchetypes), dependsOn: z.array(id).default([]),
+    globs: z.array(z.string().max(240).regex(/^[\w.*?/-]+$/)
+      .refine(glob => glob.split("/").every(segment => segment && segment !== "." && segment !== ".."))).min(1).max(40).optional(),
+  })).min(1).max(20).optional(),
   salvage: z.strictObject({ categories: z.array(z.strictObject({
     id, kind: z.enum(salvageKinds), required: z.boolean().default(true),
     output: z.string().regex(/^salvaged\/[a-z][a-z0-9_-]*\.json$/), prompt: z.string().min(1), check: z.string().min(1),
     /** records only: regex template with <name>; a rule's `symbol` must be defined on the cited line. */
     definitionPattern: z.string().includes("<name>").optional(),
+    frameAttribute: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)
+      .refine(key => !["ref", "frameId", "dx", "dy", "citation", "constructor", "prototype"].includes(key)).optional(),
     /** graph: at least this many nodes must have a link; links must name existing nodes. */
     minLinkedRooms: z.number().int().min(1).optional(),
     /** category ids whose verified outputs this category cross-references: art frames, graph tiles, animation sequences. */
@@ -100,13 +122,23 @@ export const playbookSchema = z.strictObject({
   }).prefault({}),
   loop: z.strictObject({ maxConvertIterations: z.number().int().min(1).max(10),
     stagnationWindow: z.number().int().min(2).max(10).optional() }),
-  budgets: z.strictObject({ perTurnRawTokens: z.number().int().positive(), perRunRawTokens: z.number().int().positive() }),
+  budgets: z.strictObject({ perTurnRawTokens: z.number().int().positive(), perRunRawTokens: z.number().int().positive(),
+    slicePlanningTokens: z.number().int().positive().optional(),
+    tracks: z.record(id, z.strictObject({ sliceRawTokens: z.number().int().positive() })).optional() })
+    .refine(budget => budget.slicePlanningTokens === undefined || budget.slicePlanningTokens <= budget.perTurnRawTokens,
+      "The slice planning budget cannot exceed the raw turn cap."),
   assetPolicy: z.strictObject({ default: z.enum(["original-recreation", "decoded-original"]) }),
   documentation: documentationConfig.optional(),
 }).superRefine((playbook, context) => {
   const categories = new Set(playbook.salvage.categories.map(item => item.id));
   const scenarios = new Set(playbook.validate.scenarios.map(item => item.id));
   const slices = new Set<string>();
+  const trackIds = new Set(playbook.tracks?.map(track => track.id));
+  for (const [track, budget] of Object.entries(playbook.budgets.tracks ?? {})) {
+    if (!trackIds.has(track)) context.addIssue({ code: "custom", message: `budget names unknown track ${track}` });
+    if (budget.sliceRawTokens > playbook.budgets.perTurnRawTokens)
+      context.addIssue({ code: "custom", message: `track ${track} slice budget exceeds the raw turn cap` });
+  }
   if (categories.size !== playbook.salvage.categories.length) context.addIssue({ code: "custom", message: "duplicate salvage category" });
   if (playbook.interactiveParity && !playbook.salvage.categories.some(category =>
     category.id === playbook.interactiveParity!.inventory && category.kind === "graph" && category.required))
@@ -123,11 +155,15 @@ export type Playbook = z.infer<typeof playbookSchema>;
 
 /** Load Playbook. */
 export async function loadPlaybook(file: string, contents?: string): Promise<Playbook> {
-  return playbookSchema.parse(parse(contents ?? await readFile(file, "utf8")));
+  const spec = playbookSchema.parse(parse(contents ?? await readPlaybookAsset(file)));
+  if (contents !== undefined) for (const category of spec.salvage.categories) {
+    if (category.kind === "framemap") category.frameAttribute ??= historicalFrameAttribute(file, category.id);
+  }
+  return spec;
 }
 
 /** Load Conversion Rules. */
 export async function loadConversionRules(file: string, files: string[]): Promise<string[]> {
   return Promise.all(files.map(async name =>
-    `### ${name}\n\`\`\`js\n${await readFile(path.join(path.dirname(file), name), "utf8")}\n\`\`\``));
+    `### ${name}\n\`\`\`js\n${await readPlaybookAsset(path.join(path.dirname(file), name))}\n\`\`\``));
 }

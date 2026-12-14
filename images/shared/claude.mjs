@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { enforceContextManifest } from "./context-manifest.mjs";
 import { dirs, rawTokenBudget, readPrompt, readTask, writeOutputs } from "./contract.mjs";
 
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -66,6 +67,7 @@ function mountedContext() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  enforceContextManifest("claude-code");
   const task = readTask();
   const mounted = "/tf4/prompts/prompt.md";
   let prompt;

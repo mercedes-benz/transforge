@@ -13,7 +13,7 @@ import javax.tools.*;
 
 class SensitiveLogging {
     static final int SESSION = 1, CREDENTIAL = 2, PARAMETER = 4, SESSION_OBJECT = 8, LOGGER = 16;
-    static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error", "fatal", "log", "fine", "finer",
+    static final Set<String> LOG_METHODS = Set.of("trace", "debug", "info", "warn", "error", "fatal", "log", "fine", "finer",
         "finest", "warning", "severe", "printf", "print", "println", "format");
     static final Set<String> LOGGER_TYPES = Set.of("Logger", "Log", "LoggingEventBuilder", "System.Logger");
     static final Set<String> CREDENTIAL_GETTERS = Set.of("gettoken", "getjwt", "getaccesstoken", "getrefreshtoken",
@@ -178,7 +178,7 @@ class SensitiveLogging {
             int flags = flow.flags(receiver);
             boolean output = receiver.toString().equals("System.out") || receiver.toString().equals("System.err");
             boolean context = Set.of("MDC", "ThreadContext").contains(name(receiver)) && Set.of("put", "putCloseable", "push").contains(method);
-            if (!context && (!LEVELS.contains(method) || !output && (flags & LOGGER) == 0)) continue;
+            if (!context && (!LOG_METHODS.contains(method) || !output && (flags & LOGGER) == 0)) continue;
             for (Tree argument : call.getArguments()) flags |= flow.flags(argument);
             long start = trees.getSourcePositions().getStartPosition(unit, call);
             if (start < 0) continue;

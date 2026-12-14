@@ -5,39 +5,44 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { BudgetedAgent } from "./agents/agent.ts";
-import { CrossplaneBlocks } from "./blocks/browser.ts";
-import { CrossplaneAgent, preflightCrossplane } from "./agents/crossplane.ts";
+import { kubectl } from "./agents/crossplane.ts";
+import { runnerPlatform } from "./agents/runner-platform.ts";
+import { requireTenantIsolation } from "./agents/tenant-preflight.ts";
 import { configuredVerifyBuilder } from "./checks/verify-image-builder.ts";
 import { configuredVerifyDeployment } from "./checks/verify-deployment-producer.ts";
+import { configuredVerifyTraceability } from "./checks/legacy-traceability-gate.ts";
 import { configuredRuntimeReplay } from "./checks/verify-runtime-replay.ts";
 import { DbosEsb, sendApproval } from "./esb/dbos.ts";
 import { runQueue } from "./esb/run-queue.ts";
 import { registerRunWorkflow } from "./engine/run.ts";
+import { twinContractGate, twinContractSubmission } from "./engine/twin-contract-freeze.ts";
 import { runTwin } from "./engine/twin.ts";
 
 const runsDir = path.resolve(process.env.TF4_RUNS_DIR ?? "runs");
-const usage = "usage: tf4 run <project.yaml> --playbook <playbook.yaml> | tf4 status <runId> | tf4 approve <runId> assets --by <name> --reason <text>";
+const usage = "usage: tf4 run <project.yaml> --playbook <playbook.yaml> | tf4 status <runId> | tf4 approve <runId> assets|twin-contract --by <name> --reason <text> [--digest <sha256>]";
 
 async function main(argv: string[]) {
   const [command, ...rest] = argv;
   const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
     playbook: { type: "string" }, only: { type: "string" }, reuse: { type: "string" }, redo: { type: "string" }, "run-budget": { type: "string" }, by: { type: "string" }, reason: { type: "string" },
-    "source-root": { type: "string" }, "target-root": { type: "string" }, "references-dir": { type: "string" } } });
+    "source-root": { type: "string" }, "target-root": { type: "string" }, "references-dir": { type: "string" }, digest: { type: "string" } } });
   if (command === "run") {
     const [projectFile] = positionals;
     if (!projectFile || !values.playbook) throw new Error(usage);
-    await preflightCrossplane();
+    await runnerPlatform.preflight();
+    await requireTenantIsolation(process.env, kubectl);
     const esb = new DbosEsb();
     const workflow = registerRunWorkflow(esb, { repo: process.cwd(), runsDir, buildCandidateImage: configuredVerifyBuilder(runsDir),
+      verifyTraceability: configuredVerifyTraceability(),
       verifyDeployment: configuredVerifyDeployment(runsDir), verifyRuntimeReplay: configuredRuntimeReplay(),
       agentFor: (_id, runDir, budgets, agent, assets) =>
-      new BudgetedAgent(new CrossplaneAgent({ runsRoot: runsDir, runDir, ...agent, assets }), path.join(runDir, "receipts"), budgets),
-      blocksFor: (_id, runDir, agent, assets) => new CrossplaneBlocks({ runsRoot: runsDir, runDir, ...agent, assets, runtime: "validator-browser" }) });
+      new BudgetedAgent(runnerPlatform.agent({ runsRoot: runsDir, runDir, ...agent, assets }), path.join(runDir, "receipts"), budgets),
+      blocksFor: (_id, runDir, agent, assets) => runnerPlatform.browser({ runsRoot: runsDir, runDir, ...agent, assets, runtime: "validator-browser" }) });
     await esb.launch();
     await esb.registerQueue(runQueue);
     const runId = `${path.basename(projectFile, ".yaml")}-${Date.now()}`;
     console.log(values.only ? `run ${runId} started (only ${values.only})` : `run ${runId} started; it will wait at the assets gate. Approve with: tf4 approve ${runId} assets --by <name> --reason <text>`);
-    const handle = await esb.start(workflow, runId, { runId, agentId: "codex", projectFile: path.resolve(projectFile), playbookFile: path.resolve(values.playbook),
+    const handle = await esb.start(workflow, runId, { runId, agentId: "codex", contractReview: true, projectFile: path.resolve(projectFile), playbookFile: path.resolve(values.playbook),
       ...(values.only ? { only: values.only.split(",").map(item => item.replace(/^salvage:/, "")) } : {}), ...(values.reuse ? { reuse: values.reuse, redo: (values.redo ?? "").split(",").filter(Boolean) } : {}), ...(values["run-budget"] ? { runBudget: Number(values["run-budget"]) } : {}),
       ...(values["references-dir"] ? { referencesDir: path.resolve(values["references-dir"]) } : {}) });
     try { console.log(JSON.stringify(await handle.result(), null, 2)); } finally { await esb.shutdown(); }
@@ -55,8 +60,9 @@ async function main(argv: string[]) {
     console.log(await readFile(path.join(runsDir, runId, "status.json"), "utf8").catch(() => "no status recorded yet"));
   } else if (command === "approve") {
     const [runId, gate] = positionals;
-    if (!runId || gate !== "assets" || !values.by || !values.reason) throw new Error(usage);
-    await sendApproval(runId, gate, { by: values.by, reason: values.reason, at: new Date().toISOString() });
+    if (!runId || (gate !== "assets" && gate !== twinContractGate) || !values.by || !values.reason) throw new Error(usage);
+    const details = gate === twinContractGate ? twinContractSubmission.parse({ digest: values.digest, reason: values.reason }) : { reason: values.reason };
+    await sendApproval(runId, gate, { ...details, by: values.by, at: new Date().toISOString() });
     console.log(`approval for ${gate} sent to ${runId}`);
   } else throw new Error(usage);
 }

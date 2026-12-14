@@ -20,7 +20,7 @@ It does not measure game geometry, actor state, torch phase, or display scaling.
 | Extracted page JSON SHA-256 | `602a8a3c4846c168cdd404b8fe670aa37b2050adbef084c38ef2a68b371577b1` |
 | Emulator shader PNG SHA-256 | `04b219d7356c84c5818787ca6b53bd2ee50a85d46491aafe6d715bd0167b9c4d` |
 
-Repeat the check with `node playbooks/apple2/check-ntsc.mjs <page.json> <emulator-shader.png>`.
+Repeat the check with `node projects/playbooks/apple2/check-ntsc.mjs <page.json> <emulator-shader.png>`.
 Local receipt: `runs/ntsc-1796405904758/decoder-parity.json`. The
 disk, extracted HGR page, and shader image are not tracked.
 

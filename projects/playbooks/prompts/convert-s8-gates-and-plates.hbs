@@ -1,0 +1,5 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+Replace existing gate/plate transition logic with the rule; preserve staircase logic. Start plate timer from source LINKMAP low bits where present; timer 31 suppresses retrigger, inactive timers do not advance. Apply a null trigger mode without replacing an existing transition; a null advance mode ends it. Keep transitions level-wide and apply MOVER.S MAKERUBBLE lower/jam behavior. Use unmodified raw gate state for collision clearance and clamp only rendering. In manual mode expose flat numeric state fields gateState{block} and plateTimer{block} for gadgets in the current room. Use targeted lookups; preserve existing initial level scripting, art, movement, and other objects.

@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { configuredAdmission, type ClusterAdmission } from "../esb/cluster-admission.ts";
+import { awaitAgentRunCapacity } from "./agentrun-wait.ts";
 
 type Control = (args: string[]) => Promise<string>;
 const current = new AsyncLocalStorage<string>();
@@ -80,7 +81,7 @@ export async function withAgentAdmission<T>(namespace: string, name: string, con
   const { coordinator, namespaces } = config;
   for (;;) {
     if (await reserveAgent(coordinator, namespaces, namespace, name, control).catch(() => false)) break;
-    await new Promise(resolve => setTimeout(resolve, 2_000));
+    await awaitAgentRunCapacity();
   }
   const result = await apply();
   await coordinator.exclusively(lock, db =>

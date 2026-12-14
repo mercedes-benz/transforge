@@ -21,13 +21,21 @@ bundle files private; they contain Git history. Remote publication is the
 default and never falls back after a failed push. This setting does not
 disable any final target publication or parity gate.
 
-On AKS, configure a verified digest in `TF4_CANDIDATE_PUBLISH_IMAGE` and
-set `TF4_CANDIDATE_PUBLISH_PVC` to the existing Azure Files runs claim mounted
-at the worker's `TF4_RUNS_DIR`. The publisher mounts only the checkpoint
-bundle directory, read-only. Before launch, approve namespace-local job
-creation for this publisher with admission restrictions and Git egress only
-to the approved target, then verify the scoped Secret and digest on a fixture.
-Do not grant agents access to the publisher Secret.
+For AKS worker rollout, set `TF4_PUBLICATION_MODE=aks`, supply a signed,
+digest-pinned `TF4_CANDIDATE_PUBLISH_IMAGE` in the deployment registry, set
+`TF4_CANDIDATE_PUBLISH_PVC` to the worker's existing runs claim, and set
+`TF4_PUBLISH_EGRESS_CIDRS` to the approved Git destinations (comma-separated).
+Final and checkpoint jobs mount only their bundle directory, read-only.
+Rollout checks signature admission and the publisher Job policy with
+server-side dry runs. The namespace-local `tf4-git` Secret must bind the
+approved exact target repository. Do not grant agents access to this Secret.
+
+Set the same `TF4_CATALOG_TENANT` for Console and worker using the approved
+`tf4-tenant-…` identifier. The existing database path applies the catalog
+migration before use. Project creation persists the selected bundled
+playbook with its launch settings; `POST /api/playbooks` can create another
+project-scoped playbook from a compatible bundled template. Existing file
+projects and bundled playbooks remain readable.
 
 The existing Azure Files `runs` PVC also holds each run's crawl approval,
 bounded discovery recording, replay manifest and signed parity evidence in

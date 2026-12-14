@@ -48,6 +48,10 @@ bash images/build.sh codex fake validator-browser controller-browser vnc
 TF4_KIND=1 npm test
 ```
 
+Use `npm run preflight -- --catalog` for an offline playbook configuration check.
+See [creating a playbook](docs/creating-a-playbook.md) for how to add a migration,
+configure Console branding, and choose local or managed services.
+
 For a sample conversion with a real model, configure the local credentials
 before creating the runtime Secret:
 
@@ -55,7 +59,8 @@ before creating the runtime Secret:
 cp .env.local.example .env.local                # CODEX_API_KEY, CODEX_BASE_URL, CODEX_MODEL (never committed)
 # Edit .env.local with your model provider settings.
 bash infra/kind/secret.sh                       # K8s Secret tf4-llm from .env.local
-npx tf4 run projects/pop.yaml --playbook playbooks/apple2-6502-html5.yaml
+# Set TF4_DATABASE_URL to the connection URL for your local Compose database.
+npx tf4 run projects/pop.yaml --playbook projects/playbooks/apple2-6502-html5.yaml
 ```
 
 Use `npx tf4 status RUN_ID` and, after reviewing the assets, `npx tf4 approve
@@ -82,7 +87,7 @@ For private vulnerability reporting, see [SECURITY.md](SECURITY.md).
 
 ## Code of Conduct
 
-See the [Code of Conduct](https://github.com/mercedes-benz/.github/blob/main/CODE_OF_CONDUCT.md).
+See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

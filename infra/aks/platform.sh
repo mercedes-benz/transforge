@@ -38,17 +38,19 @@ if [[ "$1" == install ]]; then
   exit
 fi
 
-fake_pattern="^${registry}\\.azurecr\\.io/transforge4/agent-fake@sha256:[a-f0-9]{64}$"
-[[ ${TF4_FAKE_IMAGE:-} =~ $fake_pattern ]] || die "Specify the reviewed TF4 fake image digest."
+registry_host=$(a acr show --name "$registry" --query loginServer -o tsv)
+[[ "$registry_host" =~ ^[a-z0-9]+([.-][a-z0-9]+)+$ ]] || die "ACR did not return a valid login server."
+[[ ${TF4_FAKE_IMAGE:-} =~ ^"$registry_host/transforge4/agent-fake"@sha256:[a-f0-9]{64}$ ]] ||
+  die "Specify the reviewed TF4 fake image digest."
 [[ -n ${TF4_ACR_PULL_PASSWORD:-} ]] || die "Provide the ACR repository token credential through the environment."
 k apply -f infra/aks/namespace.yaml
 # Store only the registry read credential; never echo it or write a docker config to disk.
 node --input-type=module -e '
   const [namespace, registry] = process.argv.slice(1);
   const auth = Buffer.from(`tf4-image-pull:${process.env.TF4_ACR_PULL_PASSWORD}`).toString("base64");
-  const data = {".dockerconfigjson": Buffer.from(JSON.stringify({auths:{[`${registry}.azurecr.io`]:{auth}}})).toString("base64")};
+  const data = {".dockerconfigjson": Buffer.from(JSON.stringify({auths:{[registry]:{auth}}})).toString("base64")};
   process.stdout.write(JSON.stringify({apiVersion:"v1",kind:"Secret",metadata:{name:"tf4-image-pull",namespace},type:"kubernetes.io/dockerconfigjson",data}));
-' "$namespace" "$registry" | k apply --server-side --field-manager=tf4-aks-kit -f - >/dev/null
+' "$namespace" "$registry_host" | k apply --server-side --field-manager=tf4-aks-kit -f - >/dev/null
 
 # Use a dedicated Job-only role, not the kind bootstrap's full local permissions.
 k -n "$namespace" create role tf4-smoke-jobs --verb=get,list,watch,create,patch,update,delete --resource=jobs.batch \

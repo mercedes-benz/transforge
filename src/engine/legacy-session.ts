@@ -8,6 +8,7 @@ import { z } from "zod";
 import { withAgentAdmission } from "../agents/cluster-admission.ts";
 import { agentNamespace, agentRunManifest, agentRunName, kubectl } from "../agents/crossplane.ts";
 import { currentLegacySession } from "../console/legacy-session.ts";
+import { conversionFormSecret } from "../project/legacy-auth.ts";
 import type { Project } from "../project/schema.ts";
 import type { ParityScreen } from "../project/parity-schema.ts";
 import type { NewRunOptions } from "./run-options.ts";
@@ -22,7 +23,7 @@ const browserJob = z.object({ status: z.object({
   conditions: z.array(z.object({ type: z.string(), status: z.string() })).optional(),
 }).optional() });
 type LegacyBrowser = { name: string; turn: string; launchedAt: number };
-type LegacyProject = Pick<Project, "sessionReadySelector" | "sessionEntryPath" | "sessionNegativeSelectors" | "sessionProtectedRoutes" |
+type LegacyProject = Pick<Project, "name" | "oldApplicationUrl" | "legacyAuth" | "sessionForm" | "sessionReadySelector" | "sessionEntryPath" | "sessionNegativeSelectors" | "sessionProtectedRoutes" |
   "sessionGetProbe" | "sessionVisionSelector" | "parityReadOnlyPaths" | "navigation" | "crawlClicks">;
 
 async function startLegacySession(runsRoot: string, runDir: string, project: LegacyProject, options: NewRunOptions,
@@ -30,6 +31,10 @@ async function startLegacySession(runsRoot: string, runDir: string, project: Leg
   const settings = options.operator;
   if (settings?.authMode !== "interactive-novnc" || !project.sessionReadySelector)
     throw new Error("Interactive authentication requires a project session-ready selector.");
+  const auth = project.legacyAuth;
+  const formSecretName = auth?.type === "form" && conversionFormSecret({ ...project, legacyAuth: auth }, process.env);
+  if (auth?.type === "form" && (!formSecretName || options.oldApplicationUrl !== project.oldApplicationUrl))
+    throw new Error("The legacy form credential binding is not approved.");
   const number = String(attempt).padStart(3, "0");
   const turn = `${number}-legacy-session`;
   const directory = path.join(runDir, "agent", turn);
@@ -40,12 +45,14 @@ async function startLegacySession(runsRoot: string, runDir: string, project: Leg
     marker: settings.sessionTimeoutPattern, readySelector: project.sessionReadySelector, keepaliveMinutes: settings.keepaliveMinutes,
     negativeSelectors: project.sessionNegativeSelectors, protectedRoutes: project.sessionProtectedRoutes, getProbe: project.sessionGetProbe,
     entryPath: project.sessionEntryPath, navigation: project.navigation, crawlClicks: project.crawlClicks, visionSelector: project.sessionVisionSelector,
-    readOnlyPaths: project.parityReadOnlyPaths ?? [],
+    readOnlyPaths: project.parityReadOnlyPaths ?? [], form: formSecretName ? project.sessionForm : undefined,
+    publicEntry: auth ? undefined : true,
   }));
   const name = agentRunName(path.basename(runDir), number);
   const namespace = agentNamespace();
   const claim = agentRunManifest({ name, namespace, runtime: "legacy-browser", image: "tf4/agent-controller-browser:0.1.0",
-    runDir: path.relative(runsRoot, directory), timeoutSeconds: jobTimeout, rawTokenBudget: 1, env: {}, vnc: true });
+    runDir: path.relative(runsRoot, directory), timeoutSeconds: jobTimeout, rawTokenBudget: 1, env: {}, vnc: true,
+    formSecretName: formSecretName || undefined });
   await withAgentAdmission(namespace, name, control, () =>
     control(["apply", "-f", "-", "--request-timeout=10s"], JSON.stringify(claim)));
   return { name, turn, launchedAt: Date.now() };
@@ -97,6 +104,7 @@ export async function awaitInitialLegacySignIn(stage: Pick<Stage, "run">, runsRo
         () => requestLegacy(browser.name, "signin-snapshot"), async () => (await currentLegacySession(runDir, browser.turn))?.probe));
       return;
     }
+    if (project.legacyAuth?.type === "form") throw new Error("The legacy form session did not become active.");
     previous = browser;
   }
 }
@@ -126,26 +134,47 @@ try {
 `;
 
 /** Describes replay Request. */
-export type ReplayRequest = ParityScreen |
+export type ReplayRequest = (ParityScreen & { layout?: boolean }) |
   { kind: "rendered-get"; legacyPath: string; read: string; messages: string } |
   { kind: "mutation"; legacyPath: string; method: string; body: string; bodySha256: string; contentType: string };
 
+function legacyTransportDiagnostic(error: unknown) {
+  if (typeof error !== "object" || error === null || !("stderr" in error) || typeof error.stderr !== "string") return "";
+  // Kubectl can mix remote process output into stderr. Never copy arbitrary text into evidence.
+  const stderr = error.stderr.slice(0, 4096);
+  if (/forbidden.*cannot (?:get|create) resource "pods\/exec"/i.test(stderr))
+    return 'kubectl: Forbidden (cannot access pods/exec)';
+  if (/Error from server \(Forbidden\)/i.test(stderr)) return "kubectl: Forbidden";
+  if (/Error from server \(NotFound\)/i.test(stderr)) return "kubectl: NotFound";
+  if (/unable to upgrade connection:.*container not found/i.test(stderr)) return "kubectl: exec container not found";
+  if (/timed out|context deadline exceeded|i\/o timeout/i.test(stderr)) return "kubectl: connection timed out";
+  if (/connection refused/i.test(stderr)) return "kubectl: connection refused";
+  if (/unable to upgrade connection/i.test(stderr)) return "kubectl: unable to upgrade connection";
+  if (/command terminated with exit code \d+/i.test(stderr)) return "kubectl: remote command failed";
+  return stderr.trim() ? "kubectl: unrecognized error (stderr omitted)" : "";
+}
+
+function legacyTransportError(error: unknown) {
+  const diagnostic = legacyTransportDiagnostic(error);
+  return new Error(`Legacy session controller did not return evidence.${diagnostic ? ` ${diagnostic}.` : ""}`);
+}
+
 /** Request Legacy. */
 export async function requestLegacy(name: string, operation: "capture" | "discover" | "finish" | "replay-capture" | "attest-sign-in" | "signin-snapshot",
-  input?: ReplayRequest | { selectors: string[]; paths: string[]; pageLimit?: number }) {
-  const pod = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).parse((await kubectl(["-n", agentNamespace(), "get", "pods",
-    "-l", `batch.kubernetes.io/job-name=${name}-job,tf4.transforge.io/runtime=legacy-browser`,
-    "--field-selector=status.phase=Running", "-o", "jsonpath={.items[0].metadata.name}"])).trim());
+  input?: ReplayRequest | { selectors: string[]; paths: string[]; pageLimit?: number }, control = kubectl) {
   try {
+    const pod = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).parse((await control(["-n", agentNamespace(), "get", "pods",
+      "-l", `batch.kubernetes.io/job-name=${name}-job,tf4.transforge.io/runtime=legacy-browser`,
+      "--field-selector=status.phase=Running", "-o", "jsonpath={.items[0].metadata.name}"])).trim());
     for (let attempt = 0; ; attempt++) {
-      const stdout = await kubectl(["-n", agentNamespace(), "exec", "-i", pod, "-c", "agent", "--",
+      const stdout = await control(["-n", agentNamespace(), "exec", "-i", pod, "-c", "agent", "--",
         "node", "--input-type=module", "-e", controllerRequest, operation], JSON.stringify(input ?? {}));
       const result = z.object({ status: z.number(), evidence: z.unknown() }).parse(JSON.parse(stdout));
       if ((operation !== "replay-capture" && operation !== "attest-sign-in") || result.status !== 429 || attempt === 11) return result;
       await delay(1000);
     }
-  } catch {
-    throw new Error("Legacy session controller did not return evidence.");
+  } catch (error) {
+    throw legacyTransportError(error);
   }
 }
 

@@ -11,7 +11,11 @@ import type { readReplayApproval } from "../engine/legacy-replay-review.ts";
 import { requestLegacy, waitForLegacySignIn, type ReplayRequest } from "../engine/legacy-session.ts";
 import type { CandidateBinding } from "./legacy-evidence.ts";
 import { produceSignedParity } from "./legacy-live-observations.ts";
+import { persistParityDiff } from "./parity-diff.ts";
+import { publishShardReport } from "./parity-aggregate.ts";
+import { partitionRouteGroups, routeGroup, startExtraShardPods } from "./parity-shards.ts";
 import { liveVerifiers, verifySignedRuntimeEvidence } from "./signed-runtime-evidence.ts";
+import { targetCaptureFailure } from "./parity-failure.ts";
 import { produceDeployment } from "./verify-deployment-producer.ts";
 import { pinnedImage, replayDeadlineSeconds, type VerifyNamespace } from "./verify-kind.ts";
 import { candidateSnapshots, withCorporateSnapshots } from "./verify-mutation-snapshot.ts";
@@ -21,6 +25,7 @@ type Manifest = NonNullable<Awaited<ReturnType<typeof readReplayApproval>>>;
 type Replay = {
   runDir: string; manifest: Manifest; session: string; minSsim: number;
   secret?: string; canMutate(action: string): boolean;
+  scaling?: { parityShards: number; batchedRepair: boolean; esb: boolean };
 };
 type Resource = { cluster: VerifyNamespace; candidateJob: string; candidateIp: string; postgresPod: string };
 type Snapshot = ReturnType<typeof candidateSnapshots>;
@@ -43,17 +48,18 @@ function exactRequest(input: MutationDefinition["legacy"]) {
     contentType: input.encoding === "form" ? "application/x-www-form-urlencoded" : "application/json" };
 }
 
-const browserProgram = `
+export const browserProgram = `
 import { readFileSync } from "node:fs";
 import { chromium } from "/opt/agent/node_modules/playwright-core/index.mjs";
 import { captureScreen } from "/opt/agent/interactive-parity.mjs";
 import { renderedAction } from "/opt/agent/rendered-action.mjs";
 import { replayNetworkPolicy, routeReplay } from "/opt/agent/legacy-replay-network.mjs";
+let navigation;
 try {
   const origin = "http://" + process.argv[1] + ":8080";
   const input = JSON.parse(readFileSync(0, "utf8"));
   const address = new URL(input.path, origin);
-  if (address.origin !== origin) throw new Error();
+  if (address.origin !== origin) throw new Error("The reviewed path is outside the candidate origin.");
   if (input.kind === "mutation") {
     const result = await fetch(address, { method: input.method, body: input.body,
       headers: { "content-type": input.contentType }, redirect: "error", signal: AbortSignal.timeout(15000) });
@@ -63,17 +69,22 @@ try {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, chromiumSandbox: false });
     try {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
-      const routes = [input.path, ...(input.api ? [input.api] : [])];
+      const routes = [input.path, ...(input.api ? [input.api] : []), ...(input.apis ?? [])];
       const policy = replayNetworkPolicy(origin, { paths: routes });
       await routeReplay(context, { current: policy });
       const page = await context.newPage();
+      page.on("response", response => { if (response.url() === address.href && response.request().isNavigationRequest()) navigation = response.status(); });
       const result = input.kind === "screen" ?
         await captureScreen(page, { address: address.href, read: input.read, inputs: input.inputs }, url => url.href === address.href) :
         await renderedAction(page, address.href, input.read, input.messages, undefined, new URL(input.api, origin).href);
       console.log(JSON.stringify({ ...result, blockedPaths: policy.blocked() }));
     } finally { await browser.close(); }
   }
-} catch { process.exitCode = 1; }
+} catch (error) {
+  const message = navigation >= 400 ? "Navigation to the reviewed path returned HTTP " + navigation + "." : String(error?.message ?? "").split("\\n")[0];
+  console.log(JSON.stringify({ captureError: message.replace(/\\p{Cc}+/gu, " ").slice(0, 300) }));
+  process.exitCode = 1;
+}
 `;
 
 /** Collect Runtime Replay. */
@@ -82,14 +93,21 @@ export async function collectRuntimeReplay(candidate: CandidateBinding, input: R
   const { manifest, runDir, canMutate, minSsim } = input;
   if (manifest.runId !== candidate.runId || manifest.blocking.length) throw new Error("A complete locked replay manifest is required.");
   const { cluster, candidateJob, candidateIp, postgresPod } = resource;
+  const { parityShards = 1, batchedRepair = false, esb = false } = input.scaling ?? {};
+  const groupOfScreen = new Map(manifest.screenMappings.map(row => [row.screenId, routeGroup(row.targetPath)]));
+  const { count: shardCount, shardOf } = partitionRouteGroups([...groupOfScreen.values()], parityShards);
   await cluster.allowJobConnection(browserJob, candidateJob, 8080);
-  const [pod, { keys, signEvidence }] = await Promise.all([
+  const [pod, { keys, signEvidence }, extraPods] = await Promise.all([
     cluster.job(browserJob, browser, "exec sleep infinity", {}, { tmp: true, deadlineSeconds: replayDeadlineSeconds }),
     createRuntimeSigner(cluster, browser, replayDeadlineSeconds),
+    startExtraShardPods(cluster, candidateJob, browser, shardCount),
   ]);
-  const target = async (input: object): Promise<unknown> =>
-    JSON.parse((await cluster.exec(pod, ["node", "--input-type=module", "-e", browserProgram, candidateIp],
-      Buffer.from(JSON.stringify(input)), 16_000_000)).toString());
+  const shardPods = [pod, ...extraPods];
+  const targetOn = async (on: string, input: object, subject: string): Promise<unknown> =>
+    JSON.parse((await cluster.exec(on, ["node", "--input-type=module", "-e", browserProgram, candidateIp],
+      Buffer.from(JSON.stringify(input)), 16_000_000).catch(error => { throw targetCaptureFailure(error, subject); })).toString());
+  const target = (input: object, subject = "target") => targetOn(pod, input, subject);
+  const shardFor = (screen: { candidatePath: string }) => shardOf.get(routeGroup(screen.candidatePath)) ?? 0;
   const blocked = new Set<string>();
   const request = async (input: ReplayRequest) => {
     const result = await legacy(input);
@@ -98,19 +116,27 @@ export async function collectRuntimeReplay(candidate: CandidateBinding, input: R
   };
   const snapshots = candidateSnapshots(cluster, postgresPod);
   const dbAvailable = !!legacySnapshot && manifest.mutations.every(item => canMutate(item.actionId));
+  const legacyCache = new Map<string, Promise<unknown>>();
+  const cachedLegacy = (item: Parameters<typeof request>[0]) => {
+    const key = JSON.stringify(item);
+    let pending = legacyCache.get(key);
+    if (!pending) { pending = request(item); legacyCache.set(key, pending); }
+    return pending;
+  };
   const receipts = await produceSignedParity(candidate, {
     screen: manifest.screenMappings.map(row => ({ id: row.screenId, name: `Reviewed screen ${digest(row.screenId)}`,
       screen: { kind: "screen", legacyPath: row.legacyPath, candidatePath: row.targetPath, read: row.selector, inputs: [] } })),
     api: manifest.actionMappings.map(row => ({
       id: row.actionId, name: `Rendered action ${digest(row.actionId)}`,
       async legacy() {
-        const { status, value } = action.parse(await request({ kind: row.kind, legacyPath: row.legacyPath,
+        const { status, value } = action.parse(await cachedLegacy({ kind: row.kind, legacyPath: row.legacyPath,
           read: row.legacyAnchor, messages: row.legacyMessages }));
         return { status, value };
       },
       async target() {
         const { status, value } = action.parse(await target({ kind: row.kind, path: row.targetPath,
-          read: row.targetAnchor, messages: row.targetMessages, api: row.targetApiRoute }));
+          read: row.targetAnchor, messages: row.targetMessages, api: row.targetApiRoute },
+        `action ${row.actionId} at ${row.targetPath} (selector ${row.targetAnchor})`));
         return { status, value };
       },
     })),
@@ -132,15 +158,20 @@ export async function collectRuntimeReplay(candidate: CandidateBinding, input: R
     })) : [],
   }, {
     observedImageDigest: candidate.imageDigest, minSsim, canMutate, allowMissingDb: true,
-    legacyCapture: request, targetCapture: screen => target({ ...screen, path: screen.candidatePath }),
+    collectAllScreens: shardCount > 1 || batchedRepair, shards: { count: shardCount, place: shardFor },
+    onShard: report => publishShardReport({ runId: candidate.runId, candidateSha: candidate.candidateSha, esb }, report),
+    legacyCapture: cachedLegacy, targetCapture: async screen => targetOn(shardPods[shardFor(screen)]!, { ...screen, path: screen.candidatePath,
+      apis: manifest.actionMappings.filter(row => row.targetPath === screen.candidatePath).map(row => row.targetApiRoute) },
+    `screen ${manifest.screenMappings.find(row => row.targetPath === screen.candidatePath)?.screenId ?? "unknown"} at ${screen.candidatePath} (selector ${screen.read})`),
     signEvidence: (verifier, identity, image, tests, evidence) => signEvidence(verifier, identity, image, tests,
       digest(JSON.stringify([manifest.sha256, input.session, evidence, [...blocked].sort()]))),
-  });
+  }).catch(error => persistParityDiff(runDir, error, { candidateSha: candidate.candidateSha, groupOf: id => groupOfScreen.get(id) ?? "root" }));
   const observations = verifySignedRuntimeEvidence(candidate, receipts, keys, true);
   const publicKeys = Object.fromEntries(liveVerifiers.map(id => [id, keys[id].export({ type: "spki", format: "pem" })]));
   await writeJson(path.join(runDir, "receipts", "live-parity", `${candidate.candidateSha}.json`),
     { replaySha256: manifest.sha256, session: input.session, blockedPaths: [...blocked].sort(), publicKeys, observations });
-  return { passed: observations.length === liveVerifiers.length, observations };
+  const expectedVerifiers = manifest.mutations.length ? liveVerifiers.length : liveVerifiers.length - 1;
+  return { passed: observations.length === expectedVerifiers, observations };
 }
 
 /** Describes runtime Replay Verifier. */
@@ -156,8 +187,18 @@ export function configuredRuntimeReplay(config?: { browser: string; postgres: st
   const flyway = pinnedImage.parse(config?.flyway ?? process.env.TF4_VERIFY_FLYWAY_IMAGE);
   return async (candidate, input) => {
     await waitForLegacySignIn(input.runDir, input.session);
+    let discovered = false;
     const legacy: LegacyRequest = async data => {
-      const result = await requestLegacy(input.session, "replay-capture", data);
+      let result = await requestLegacy(input.session, "replay-capture", data);
+      if (result.status === 403 && !discovered && data.kind !== "mutation") {
+        discovered = true;
+        const paths = [...new Set([...input.manifest.screenMappings.map(row => row.legacyPath),
+          ...input.manifest.actionMappings.map(row => row.legacyPath)])];
+        const selectors = [...new Set([...input.manifest.screenMappings.map(row => row.selector),
+          ...input.manifest.actionMappings.map(row => row.legacyAnchor)])].filter(s => /^#[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(s));
+        await requestLegacy(input.session, "discover", { paths, selectors, pageLimit: Math.max(10, paths.length * 4) });
+        result = await requestLegacy(input.session, "replay-capture", data);
+      }
       if (result.status !== 200) throw new Error("The authenticated legacy session did not return replay evidence.");
       return result.evidence;
     };

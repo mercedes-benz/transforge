@@ -41,6 +41,7 @@ spec:
                               env:
                                 - { name: TF4_RUNTIME, value: placeholder }
                                 - { name: RAW_TOKEN_BUDGET, value: "0" }
+                                - { name: TF4_CONTEXT_MANIFEST_SHA256, valueFrom: { fieldRef: { fieldPath: "metadata.annotations['tf4.transforge.io/context-manifest-sha256']" } } }
                               resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: "2", memory: 4Gi } }
                               securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
                               volumeMounts:
@@ -49,6 +50,7 @@ spec:
                                 - { name: output, mountPath: /work/output }
                                 - { name: assets, mountPath: /tf4, readOnly: true }
                                 - { name: display, mountPath: /tmp }
+                                - { name: skills, mountPath: /workspace/.codex/skills, readOnly: true }
                           volumes:
                             - { name: input, hostPath: { path: placeholder, type: Directory } }
                             - { name: workspace, hostPath: { path: placeholder, type: Directory } }
@@ -56,6 +58,7 @@ spec:
                             - { name: assets, configMap: { name: tf4-no-agent-assets, optional: true } }
                             - { name: display, emptyDir: { sizeLimit: 4Gi } }
                             - { name: target-scratch, emptyDir: { sizeLimit: 4Gi } }
+                            - { name: skills, configMap: { name: tf4-no-agent-assets, optional: true } }
             patches:
               - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name, transforms: [{ type: string, string: { type: Format, fmt: "%s-job" } }] }
               - { type: FromCompositeFieldPath, fromFieldPath: metadata.uid, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[tf4.transforge.io/agentrun-uid]" }
@@ -69,6 +72,7 @@ spec:
                   - { type: convert, convert: { toType: bool } }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.image, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].image" }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.runtime, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[tf4.transforge.io/runtime]" }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.contextManifestSha256, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.annotations[tf4.transforge.io/context-manifest-sha256]", policy: { fromFieldPath: Optional } }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.secretName, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].envFrom[0].secretRef.name", policy: { fromFieldPath: Optional } }
               - type: FromCompositeFieldPath
                 fromFieldPath: spec.stagehandTargetImage
@@ -147,13 +151,29 @@ spec:
                 transforms: [{ type: string, string: { type: Format, fmt: "%.0strue" } }]
               - type: FromCompositeFieldPath
                 fromFieldPath: spec.vncImage
-                toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[2]"
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[3]"
                 transforms:
                   - type: string
                     string: { type: Format, fmt: '%.0s{"name":"DISPLAY","value":":99"}' }
                   - type: convert
                     convert: { toType: object, format: json }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.runtime, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[0].value" }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.formSecretName
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[4]"
+                transforms:
+                  - type: string
+                    string: { type: Format, fmt: '{"name":"TF4_FORM_USERNAME","valueFrom":{"secretKeyRef":{"name":"%s","key":"username"}}}' }
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.formSecretName
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[5]"
+                transforms:
+                  - type: string
+                    string: { type: Format, fmt: '{"name":"TF4_FORM_PASSWORD","valueFrom":{"secretKeyRef":{"name":"%s","key":"password"}}}' }
+                  - type: convert
+                    convert: { toType: object, format: json }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.rawTokenBudget, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[1].value", transforms: [{ type: convert, convert: { toType: string } }] }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.runDir, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[0].hostPath.path", transforms: [{ type: string, string: { type: Format, fmt: "/tf4-runs/%s/input" } }] }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.runDir, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[1].hostPath.path", transforms: [{ type: string, string: { type: Format, fmt: "/tf4-runs/%s/workspace" } }] }
@@ -161,6 +181,7 @@ spec:
               - { type: FromCompositeFieldPath, fromFieldPath: spec.assetConfigMap, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[3].configMap.name" }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.assetOptional, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[3].configMap.optional" }
               - { type: FromCompositeFieldPath, fromFieldPath: spec.assetItems, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[3].configMap.items" }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.skillProjection, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[6].configMap", policy: { fromFieldPath: Optional } }
               - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.status.startTime, toFieldPath: status.startedAt }
               - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.status.completionTime, toFieldPath: status.finishedAt }
               - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.status.succeeded, toFieldPath: status.succeeded }

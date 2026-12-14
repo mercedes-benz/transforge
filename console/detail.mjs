@@ -1,10 +1,9 @@
 // Implements detail.
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
-const doc = globalThis.document;
 /** Returns el. */
 export function el(tag, text, className) {
-  const node = doc.createElement(tag);
+  const node = globalThis.document.createElement(tag);
   if (text !== undefined) node.textContent = text;
   if (className) node.className = className;
   return node;
@@ -175,7 +174,13 @@ export function architectureEvidence(data, sideOnly) {
     preview.loading = "lazy";
     const link = el("a", "Download editable Draw.io");
     link.href = fileUrl(id, drawio);
-    diagrams.append(el("h4", label), preview);
+    const html = `architecture-${side}.html`;
+    const frame = el("iframe", undefined, "architecture-preview");
+    frame.setAttribute("sandbox", "");
+    frame.title = `${label} architecture overview`;
+    frame.loading = "lazy";
+    if (data.architecture.includes(html)) frame.src = fileUrl(id, html);
+    diagrams.append(el("h4", label), data.architecture.includes(html) ? frame : preview);
     if (data.architecture.includes(drawio)) diagrams.append(link);
     const presentation = `architecture-${side}-presentation.svg`;
     if (data.architecture.includes(presentation)) {
@@ -284,7 +289,7 @@ export function detail(data, selectedStep) {
     ...Object.entries(browser?.results ?? {}).flatMap(([side, results]) => results.map(result => [side, result.id, verdict(result.passed)])),
   ])));
   if (images.length) show("images", gallery(id, images, data.twins ?? []));
-  if (!selectedStep?.architectureSide && data.architecture?.length) show("docs", architectureEvidence(data));
+  if (selectedStep && !selectedStep.architectureSide && data.architecture?.length) show("docs", architectureEvidence(data));
   show("docs", docs(id, data.docs, data.links));
   return nodes;
 }

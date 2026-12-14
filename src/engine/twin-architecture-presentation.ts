@@ -7,13 +7,13 @@ import path from "node:path";
 import { z } from "zod";
 import { presentationModel, renderArchitecturePresentation } from "../../modules/doc-runner/architecture-presentation.ts";
 import { AgentRunQuiescenceUnverified, InterruptedAgentTurn, type Agent } from "../agents/agent.ts";
-import { architecturePresentationSkill, renderPrompt, validatePlaybookSkill, type ReceiptAsset } from "../agents/assets.ts";
+import { architecturePresentationSkill, legacyArchitecturePresentationSkill, renderPrompt, validatePlaybookSkill, type ReceiptAsset } from "../agents/assets.ts";
 
 const manifest = z.object({ baseline: presentationModel.optional(), candidate: presentationModel.optional() });
 
 export async function presentArchitecture(runDir: string, side: "baseline" | "candidate", budget: number,
-  agent: Agent, assets?: ReceiptAsset[]) {
-  const label = `architecture-presentation-${side}`;
+  agent: Agent, assets?: ReceiptAsset[], suffix = "") {
+  const label = `architecture-presentation-${side}${suffix}`;
   const workspace = path.join(runDir, label);
   const inputFile = path.join(runDir, `${label}-input.json`);
   const output = `architecture-${side}-presentation.svg`;
@@ -24,9 +24,9 @@ export async function presentArchitecture(runDir: string, side: "baseline" | "ca
     const all = manifest.parse(JSON.parse(await readFile(modelFile, "utf8")));
     const model = all[side];
     if (!model?.components.length || model.side !== side) return { status: "skipped", reason: "No architecture evidence." };
-    const skill = assets?.find(asset => asset.path === architecturePresentationSkill)?.contents;
+    const skill = assets?.find(asset => asset.path === architecturePresentationSkill || asset.path === legacyArchitecturePresentationSkill)?.contents;
     if (!skill) return { status: "skipped", reason: "No recorded presentation skill." };
-    validatePlaybookSkill(skill, "architecture-presentation");
+    validatePlaybookSkill(skill, "architecture-presentation", true);
     const prompt = await renderPrompt("architecture-presentation", { side, skill: skill.replace(/^---[\s\S]*?\r?\n---\r?\n/, "") }, assets);
     await rm(workspace, { recursive: true, force: true });
     await mkdir(workspace);

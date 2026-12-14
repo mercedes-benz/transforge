@@ -62,7 +62,11 @@ async function runAgent(entry) {
   const interrupt = () => { interrupted = true; stop(143); };
   process.on("SIGTERM", interrupt);
   try {
-    const child = spawn(process.execPath, ["/opt/agent/" + entry + ".mjs"], { stdio: "inherit" });
+    const proxy = entry === "codex" && process.env.TF4_CODEX_HTTPS_PROXY;
+    const noProxy = "localhost,127.0.0.1,::1";
+    const env = proxy ? { ...process.env, HTTPS_PROXY: proxy, https_proxy: proxy,
+      NO_PROXY: noProxy, no_proxy: noProxy, NODE_USE_ENV_PROXY: "1" } : process.env;
+    const child = spawn(process.execPath, ["/opt/agent/" + entry + ".mjs"], { stdio: "inherit", env });
     const exited = new Promise((resolve, reject) => {
       child.once("error", reject);
       child.once("exit", (status, signal) => resolve(status ?? (signal ? 143 : 1)));

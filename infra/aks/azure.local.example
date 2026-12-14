@@ -6,7 +6,19 @@ TF4_AZURE_SUBSCRIPTION=
 TF4_AZURE_RESOURCE_GROUP=
 TF4_AZURE_CLUSTER=
 TF4_AZURE_LOCATION=
+# ACR resource name; the kit discovers its login server from the selected subscription.
 TF4_AZURE_REGISTRY=
+# Space-separated, operator-approved model hostnames for git-egress-proxy.sh.
+TF4_CODEX_MODEL_HOSTS=
+# Optional Codex Responses base and dated API version for tf4-llm.
+CODEX_RESPONSES_BASE_URL=
+CODEX_API_VERSION=
+# Set to 1 for an explicit secrets update of only the supplied Codex Responses keys.
+TF4_UPDATE_CODEX_RESPONSES=
+# For runtime parity, set all three to the qualified, signed digests for your registry.
+TF4_VERIFY_POSTGRES_IMAGE=
+TF4_VERIFY_FLYWAY_IMAGE=
+TF4_VERIFY_BROWSER_IMAGE=
 TF4_CONSOLE_PUBLIC_IP=
 TF4_CONSOLE_PUBLIC_IP_NAME=
 TF4_CONSOLE_INGRESS_CIDRS=
@@ -14,3 +26,12 @@ TF4_MIGRATION_RUN_IDS=
 TF4_KUBECONFIG=
 TF4_KUBE_CONTEXT=
 TF4_PROJECTS_DIR=
+TF4_CATALOG_TENANT=
+TF4_PUBLICATION_MODE=
+TF4_CANDIDATE_PUBLISH_IMAGE=
+TF4_CANDIDATE_PUBLISH_PVC=
+TF4_PUBLISH_EGRESS_CIDRS=
+# Optional comma-separated hostnames whose current IPv4 addresses are added to the publisher egress allow-list.
+TF4_PUBLISH_EGRESS_HOSTS=
+# Optional host or IP for TransForge-owned previews served at https://<host>/<project>/.
+TF4_PREVIEW_HOST=

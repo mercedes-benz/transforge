@@ -11,6 +11,11 @@ configure_age_provisioner() {
   runtime_psql tf4_import < infra/postgres/20-age-provisioner.sql
 }
 
+configure_tenant_catalog() {
+  runtime_psql tf4_import < infra/postgres/50-tenant-catalog.sql
+  runtime_psql tf4_import -c 'GRANT USAGE ON SCHEMA public TO tf4_app; GRANT SELECT, INSERT ON public.tf4_projects, public.tf4_playbooks, public.tf4_playbook_revisions TO tf4_app;'
+}
+
 configure_runtime_database() {
   set +x
   local runtime_exists app_password database
@@ -30,6 +35,7 @@ SQL
     runtime_psql "$database" < infra/aks/runtime-grants.sql
   done
   configure_age_provisioner
+  configure_tenant_catalog
   if [[ -z "$runtime_exists" ]]; then
     app_password=$(openssl rand -hex 32)
     printf '%s\n' '\password tf4_app' "$app_password" "$app_password" | runtime_psql postgres >/dev/null

@@ -17,6 +17,15 @@ services:
       test: ["CMD-SHELL", "pg_isready -U tf4 -d tf4"]
       interval: 3s
       retries: 20
+  nats:
+    image: nats:2.15.3-linux@sha256:cf783105b65fd68ed9c40fdae8f624f97177c1fc1b705b4939eb25f27df22019
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports: ["127.0.0.1:54222:4222"]
+    volumes: [tf4-nats:/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    restart: unless-stopped
   maven-proxy:
     build: ./maven-proxy
     ports: ["${TF4_MAVEN_PROXY_BIND:-127.0.0.1}:18307:8080"]
@@ -40,3 +49,4 @@ networks:
 volumes:
   tf4-pg: {}
   tf4-maven-proxy: {}
+  tf4-nats: {}

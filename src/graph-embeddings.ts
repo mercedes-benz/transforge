@@ -4,10 +4,10 @@
 import { graphEmbedder } from "../modules/graph-domain-builder/embedding.ts";
 import { PostgresGraph } from "../modules/graph-domain-builder/index.ts";
 import { modelJobEmbedding } from "./agents/graph-embedding.ts";
-import { defaultDatabaseUrl } from "./esb/dbos.ts";
+import { databaseUrlFromEnv } from "./esb/dbos.ts";
 
 const [command, ...args] = process.argv.slice(2);
-const graph = new PostgresGraph(defaultDatabaseUrl);
+const graph = new PostgresGraph(databaseUrlFromEnv());
 const model = process.env.CODEX_EMBEDDING_MODEL?.trim();
 if (model === "") throw new Error("CODEX_EMBEDDING_MODEL must name a deployment or be unset.");
 const embed = graphEmbedder(model, modelJobEmbedding);

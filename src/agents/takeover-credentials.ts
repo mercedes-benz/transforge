@@ -12,7 +12,7 @@ const container = z.object({ name: z.literal("agent"), env: z.array(environment)
   env.length === 2 && new Set(env.map(item => item.name)).size === 2);
 const volume = z.union([
   z.strictObject({ name: z.enum(["input", "workspace", "output"]), hostPath: z.object({ path: z.string().regex(/^\/tf4-runs\//) }) }),
-  z.strictObject({ name: z.literal("assets"), configMap: z.object({ name: z.string() }) }),
+  z.strictObject({ name: z.enum(["assets", "skills"]), configMap: z.object({ name: z.string() }) }),
   z.strictObject({ name: z.enum(["display", "target-scratch"]), emptyDir: z.object({}) }),
 ]);
 const fakePod = z.object({
@@ -21,6 +21,10 @@ const fakePod = z.object({
   initContainers: z.array(z.never()).max(0).optional(),
   ephemeralContainers: z.array(z.never()).max(0).optional(),
   volumes: z.array(volume),
+}).refine(({ volumes }) => {
+  const skills = volumes.find(item => item.name === "skills");
+  const assets = volumes.find(item => item.name === "assets");
+  return !skills || ("configMap" in skills && assets && "configMap" in assets && skills.configMap.name === assets.configMap.name);
 });
 
 export class WorkspaceTakeoverCredentialsDenied extends Error {

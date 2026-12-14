@@ -31,12 +31,20 @@ const body = {
     pieces: z.array(z.strictObject({ id, layers: z.array(z.strictObject({ frameId: id, dx: z.number().int(), dy: z.number().int(),
       mask: z.enum(["and", "ora", "sta", "xor", "mask-ora"]), layer: z.number().int().min(0).max(32) })).max(16), citation: citationSchema })
       .refine(piece => ("unknown" in piece.citation) === (piece.layers.length === 0), "a piece has layers exactly when its citation is not unknown")).min(1).max(512) }),
-  framemap: z.strictObject({ kind: z.literal("framemap"), frames: z.array(z.strictObject({
-    ref: id, frameId: id.nullable(), dx: z.number().int(), dy: z.number().int(), sword: z.number().int().nullable().optional(), citation: citationSchema })
-    .refine(row => (row.frameId === null) === ("unknown" in row.citation), "frameId is null exactly when the citation is unknown")).min(1).max(5000) }),
-} satisfies Record<SalvageKind, z.ZodType>;
+} satisfies Record<Exclude<SalvageKind, "framemap">, z.ZodType>;
+
+function frameMap(attribute?: string) {
+  const extra = attribute ? { [attribute]: z.number().int().nullable().optional() } : {};
+  const row = z.strictObject({
+    ...extra, ref: id, frameId: id.nullable(), dx: z.number().int(), dy: z.number().int(), citation: citationSchema,
+  }).refine(value => (value.frameId === null) === ("unknown" in value.citation),
+    "frameId is null exactly when the citation is unknown");
+  return z.strictObject({ kind: z.literal("framemap"), frames: z.array(row).min(1).max(5000) });
+}
 
 /** Output schema for a salvage kind; any category may instead record { skipped, reason } when its sources are empty. */
-export const salvageOutputSchema = (kind: SalvageKind) => z.union([body[kind], skipped]);
+export const salvageOutputSchema = (kind: SalvageKind, attribute?: string) =>
+  z.union([kind === "framemap" ? frameMap(attribute) : body[kind], skipped]);
 /** Describes salvage Output. */
-export type SalvageOutput<K extends SalvageKind> = z.infer<(typeof body)[K]>;
+export type SalvageOutput<K extends SalvageKind> = K extends keyof typeof body
+  ? z.infer<(typeof body)[K]> : z.infer<ReturnType<typeof frameMap>>;

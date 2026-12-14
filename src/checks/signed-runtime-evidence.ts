@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: EPL-2.0
 import { sign, verify, type KeyObject } from "node:crypto";
 import { z } from "zod";
+import { parityFailure, type ParityFailure } from "./parity-failure.ts";
 import { verifiedRuntimeReceipt, type CandidateBinding, type RuntimeReceipt } from "./legacy-evidence.ts";
 
 const verifierSchema = z.enum(["stagehand-screen", "api-parity", "postgres-db-diff"]);
@@ -70,7 +71,11 @@ export function verifySignedRuntimeEvidence(identity: CandidateBinding, input: u
 /** Verify Runtime Parity. */
 export async function verifyRuntimeParity(candidate?: CandidateBinding,
   collect?: (identity: CandidateBinding) => Promise<SignedRuntimeEvidence[]>, keys?: LiveVerifierKeys) {
-  const observations = candidate && collect && keys ?
-    verifySignedRuntimeEvidence(candidate, await collect(candidate).catch(() => undefined), keys) : [];
-  return { passed: observations.length === verifierSchema.options.length, observations };
+  let failure: ParityFailure | undefined;
+  const collected = candidate && collect && keys ? await collect(candidate).catch(error => { failure = parityFailure(error); }) : undefined;
+  const observations = candidate && keys ? verifySignedRuntimeEvidence(candidate, collected, keys) : [];
+  return { passed: observations.length === verifierSchema.options.length, observations, ...(failure && { failure }) };
 }
+
+/** Returns a failed runtime verdict that keeps the sanitized reason. */
+export const runtimeFailure = (error: unknown) => ({ passed: false, observations: [] as SignedRuntimeEvidence[], failure: parityFailure(error) });

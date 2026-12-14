@@ -8,7 +8,7 @@ import { liveNfrPlan } from "../checks/live-nfr-plan.ts";
 import { architectureContract } from "./architecture.ts";
 import { generationBudgetSettings } from "../engine/generation-budget.ts";
 import { projectLaunch } from "../engine/run-options.ts";
-import { sessionReadySelector, ssoAuth } from "./legacy-auth.ts";
+import { legacyAuth, sessionReadySelector } from "./legacy-auth.ts";
 import { legacyDecisions } from "./legacy-decisions.ts";
 import { screenPath } from "./parity-schema.ts";
 
@@ -18,7 +18,12 @@ export const projectSchema = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
   oldApplicationUrl: z.string().url().max(500).optional(),
   launch: projectLaunch.optional(),
-  legacyAuth: ssoAuth.optional(),
+  legacyAuth: legacyAuth.optional(),
+  sessionForm: z.strictObject({
+    path: z.string().regex(/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/).max(200),
+    usernameField: z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/).default("email"),
+    passwordField: z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/).default("password"),
+  }).refine(form => form.usernameField !== form.passwordField).optional(),
   sessionReadySelector: sessionReadySelector.optional(),
   sessionEntryPath: screenPath.optional(),
   sessionNegativeSelectors: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
@@ -51,10 +56,25 @@ export const projectSchema = z.strictObject({
   }),
   target: z.strictObject({ repo: z.string().min(1), branch: z.string().min(1).default("main") }),
   salvage: z.strictObject({ sources: z.record(z.string(), z.array(path).min(1).max(200)) }),
+  scaling: z.strictObject({
+    esb: z.boolean().default(false),
+    sliceScheduler: z.enum(["prefix", "dag"]).default("prefix"),
+    maxParallelSlices: z.int().min(1).max(32).optional(),
+    parityShards: z.int().min(1).max(16).default(1),
+    batchedRepair: z.boolean().default(false),
+    buildCache: z.boolean().default(false),
+    contextManifest: z.boolean().default(false),
+  }).optional(),
   assetPolicy: z.enum(["original-recreation", "decoded-original"]).optional(),
   assetPolicyApproval: z.strictObject({ by: z.string().min(1), reason: z.string().min(1).max(500), at: z.string().optional() }).optional(),
 }).refine(project => !project.legacyAuth || Boolean(project.oldApplicationUrl && project.sessionReadySelector &&
-  (!project.launch || project.launch.operator.authMode === "interactive-novnc")), "SSO requires a legacy URL and session-ready selector.");
+  (!project.launch || project.launch.operator.authMode === "interactive-novnc")), "Browser authentication requires a legacy URL and session-ready selector.")
+  .refine(project => {
+    if (project.legacyAuth?.type !== "form") return true;
+    const url = URL.parse(project.oldApplicationUrl ?? "");
+    return Boolean(project.sessionForm && project.sessionGetProbe !== false && url?.protocol === "https:" &&
+      !url.username && !url.password && !url.hash && project.parityReadOnlyPaths?.includes(url.pathname + url.search));
+  }, "Form authentication requires HTTPS, a reviewed protected baseline path, a login form path and a protected GET probe.");
 /** Describes project. */
 export type Project = z.infer<typeof projectSchema>;
 

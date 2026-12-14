@@ -14,6 +14,8 @@ class WiringDataFlow {
         "update", "batchUpdate", "execute");
     private static final Set<String> CRUD_METHODS = Set.of("save", "saveAll", "findById", "existsById", "findAll", "findAllById",
         "count", "deleteById", "delete", "deleteAllById", "deleteAll", "saveAndFlush", "getReferenceById");
+    private static final Set<String> FACTORY_TYPES = Set.of("java.util.Map", "java.util.List", "java.util.Set", "java.util.Collections");
+    private static final Set<String> FACTORY_METHODS = Set.of("of", "ofEntries", "entry", "copyOf", "singletonMap", "singletonList", "singleton");
     private final Map<String, Wiring.Definition> definitions;
     private final Set<String> duplicates;
 
@@ -38,7 +40,28 @@ class WiringDataFlow {
             owner.resolve(name.getExpression()).equals("org.springframework.http.ResponseEntity") && wrapper.getArguments().size() == 1) {
             value = wrapper.getArguments().get(0);
         }
+        if (isFactory(owner, value)) {
+            List<ExpressionTree> found = new ArrayList<>();
+            if (!factoryInvocations(owner, method, value, found) || found.size() != 1) return null;
+            value = found.get(0);
+        }
         return call(owner, method, value, Set.of());
+    }
+
+    private boolean isFactory(Wiring.Definition owner, ExpressionTree value) {
+        return value instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree member &&
+            FACTORY_METHODS.contains(member.getIdentifier().toString()) && FACTORY_TYPES.contains(owner.resolve(member.getExpression()));
+    }
+
+    private boolean factoryInvocations(Wiring.Definition owner, MethodTree method, ExpressionTree factory, List<ExpressionTree> found) {
+        for (ExpressionTree argument : ((MethodInvocationTree) factory).getArguments()) {
+            if (isFactory(owner, argument)) {
+                if (!factoryInvocations(owner, method, argument, found)) return false;
+            } else if (argument instanceof MethodInvocationTree) found.add(argument);
+            else if (!(argument instanceof LiteralTree) && !(argument instanceof IdentifierTree id &&
+                method.getParameters().stream().anyMatch(param -> param.getName().contentEquals(id.getName())))) return false;
+        }
+        return true;
     }
 
     private Edge call(Wiring.Definition owner, MethodTree method, ExpressionTree value, Set<String> locals) {

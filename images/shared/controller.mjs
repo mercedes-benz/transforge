@@ -19,6 +19,18 @@ if (process.env.TF4_RUNTIME === "legacy-browser") {
   await legacySession(task);
   process.exit(0);
 }
+if (task.kind === "spider-baseline") {
+  const { crawlWithChromium } = await import("./parity-spider.mjs");
+  const evidence = await crawlWithChromium(task.plan, process.env.CHROMIUM_PATH);
+  const { har, ...structure } = evidence;
+  const passed = structure.pages.some(page => page.dom);
+  writeFileSync(path.join(out, "baseline.har"), JSON.stringify(har));
+  writeFileSync(path.join(out, "baseline-structure.json"), JSON.stringify(structure));
+  writeOutputs({ status: passed ? "completed" : "failed", summary: passed ? "Baseline recorded." : "Baseline unavailable.",
+    receipt: { runtime: "controller-browser", model: "none", usage: { input: 0, cached: 0, output: 0 },
+      startedAt, finishedAt: new Date().toISOString() } });
+  process.exit(passed ? 0 : 1);
+}
 if (task.kind === "capture-candidate") {
   const { captureCandidate } = await import("./interactive-parity.mjs");
   const evidence = await captureCandidate(task).catch(() => null);

@@ -258,7 +258,7 @@ for (const [i, bytes] of levels.entries()) {
 }
 if (links.length !== 750 || exits.length !== 12) throw new Error("Incomplete source oracle.");
 if (looseFloors.length !== 1 || potions.length !== 5) throw new Error("Incomplete object source oracle.");
-const playbook = await loadPlaybook("playbooks/apple2-6502-html5.yaml");
+const playbook = await loadPlaybook("projects/playbooks/apple2-6502-html5.yaml");
 checkSpeakerBank(legacy, salvaged);
 checkSkeletonSource(legacy, salvaged, levels[2]!); checkShadowSource(legacy, levels);
 const frameProbes = { "room-cuts": links, "level-exits": exits, "loose-floors": looseFloors, potions,

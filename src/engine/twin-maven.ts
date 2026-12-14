@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
+import { executionPolicy } from "../config/env.ts";
 
 const exec = promisify(execFile);
 const image = "maven@sha256:c3c9d3ac4ce8431a3995c0318b8d390f448e693dd4fabc16e9b68d2e1f3d7b46";
@@ -55,6 +56,7 @@ export function mirrorSettings(url: string, id = "tf4-mirror") {
 /** Retry Maven. */
 export async function retryMaven(action: (refresh: boolean) => Promise<unknown>,
   wait: (ms: number) => Promise<unknown> = setTimeout) {
+  const { mavenRetries } = executionPolicy().limits;
   for (let attempt = 0; ; attempt++) {
     try {
       await action(attempt > 0);
@@ -63,7 +65,7 @@ export async function retryMaven(action: (refresh: boolean) => Promise<unknown>,
       const failure = error as { code?: unknown; killed?: boolean; stdout?: string; stderr?: string };
       const httpStatus = `${failure.stdout ?? ""}\n${failure.stderr ?? ""}`.match(
         /(?:could not transfer artifact|failed to transfer).*?\bstatus(?: code)?[: ]+\s*(429|5\d{2})\b/i)?.[1];
-      const delay = backoff[attempt];
+      const delay = attempt < mavenRetries ? backoff[attempt] : undefined;
       if (httpStatus && delay !== undefined) {
         await wait(delay);
         continue;

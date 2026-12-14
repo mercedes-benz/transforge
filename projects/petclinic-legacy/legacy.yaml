@@ -1,0 +1,117 @@
+# Runs the pinned spring-petclinic as the in-cluster legacy parity reference with its own PostgreSQL seed.
+# The database is ephemeral: every restart re-applies the application's own db/postgres schema.sql and data.sql,
+# so the reference always shows the same deterministic data. Images are digest-pinned at apply time.
+# Secret `legacy-credentials` (db-password) is created by the operator, never committed.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tf4-petclinic-baseline
+  labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: petclinic-legacy, namespace: tf4-petclinic-baseline, labels: {app: petclinic-legacy}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: petclinic-legacy}}
+  template:
+    metadata: {labels: {app: petclinic-legacy}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{name: tf4-image-pull}]
+      securityContext: {runAsNonRoot: true, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: postgres
+          image: POSTGRES_IMAGE
+          restartPolicy: Always
+          command: [docker-entrypoint.sh, postgres, -c, listen_addresses=127.0.0.1, -c, max_connections=32]
+          env:
+            - {name: PGDATA, value: /work/data}
+            - {name: HOME, value: /work}
+            - {name: POSTGRES_DB, value: petclinic}
+            - {name: POSTGRES_USER, value: petclinic}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: legacy-credentials, key: db-password}}}
+          startupProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, petclinic, -d, petclinic]}
+            periodSeconds: 2
+            failureThreshold: 90
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 512Mi}}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: pg-tmp, mountPath: /tmp}
+            - {name: socket, mountPath: /var/run/postgresql}
+      containers:
+        - name: app
+          image: APP_IMAGE
+          env:
+            - {name: SPRING_PROFILES_ACTIVE, value: postgres}
+            - {name: POSTGRES_URL, value: "jdbc:postgresql://127.0.0.1:5432/petclinic"}
+            - {name: POSTGRES_USER, value: petclinic}
+            - {name: POSTGRES_PASS, valueFrom: {secretKeyRef: {name: legacy-credentials, key: db-password}}}
+            - {name: SERVER_PORT, value: "8080"}
+            - {name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE, value: health}
+            - {name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED, value: "true"}
+            - {name: HOME, value: /tmp}
+          ports: [{name: http, containerPort: 8080}]
+          startupProbe: {httpGet: {path: /actuator/health/liveness, port: 8080}, periodSeconds: 3, failureThreshold: 80}
+          readinessProbe: {httpGet: {path: /actuator/health/readiness, port: 8080}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /actuator/health/liveness, port: 8080}, periodSeconds: 20, failureThreshold: 6}
+          securityContext: *restricted
+          resources: {requests: {cpu: 200m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          volumeMounts: [{name: app-tmp, mountPath: /tmp}]
+      volumes:
+        - {name: work, emptyDir: {sizeLimit: 1Gi}}
+        - {name: pg-tmp, emptyDir: {sizeLimit: 256Mi}}
+        - {name: socket, emptyDir: {sizeLimit: 1Mi}}
+        - {name: app-tmp, emptyDir: {sizeLimit: 256Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: petclinic-legacy, namespace: tf4-petclinic-baseline}
+spec:
+  selector: {app: petclinic-legacy}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: tf4-petclinic-baseline}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: legacy-browser-ingress, namespace: tf4-petclinic-baseline}
+spec:
+  podSelector: {matchLabels: {app: petclinic-legacy}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: transforge4}}
+          podSelector:
+            matchExpressions: [{key: tf4.transforge.io/runtime, operator: In, values: [legacy-browser, controller-browser]}]
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tf4-petclinic-legacy-egress, namespace: transforge4}
+spec:
+  podSelector:
+    matchExpressions: [{key: tf4.transforge.io/runtime, operator: In, values: [legacy-browser, controller-browser]}]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tf4-petclinic-baseline}}
+          podSelector: {matchLabels: {app: petclinic-legacy}}
+      ports: [{protocol: TCP, port: 8080}]

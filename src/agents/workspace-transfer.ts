@@ -8,6 +8,8 @@ import { copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readlink, rename, r
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { checkFiles } from "./turn-policy.ts";
+import { executionPolicy } from "../config/env.ts";
 
 const run = promisify(execFile);
 const excluded = new Set([".git", "node_modules"]);
@@ -71,7 +73,9 @@ export async function archiveDigest(archive: string) {
 }
 
 export async function restoreWorkspaceArchive(workspace: string, archive: string, expectedDigest?: string) {
-  if (!(await lstat(archive)).isFile()) throw new Error("Agent workspace result is not a regular archive.");
+  const info = await lstat(archive), limits = executionPolicy().limits;
+  if (!info.isFile()) throw new Error("Agent workspace result is not a regular archive.");
+  if (info.size > limits.codeBytes + limits.files * 2048) throw new Error("Agent workspace archive exceeds execution policy.");
   const scratch = await mkdtemp(path.join(tmpdir(), "tf4-workspace-"));
   try {
     const tree = path.join(scratch, "tree");
@@ -84,6 +88,7 @@ export async function restoreWorkspaceArchive(workspace: string, archive: string
     }
     await run("tar", ["-xf", source, "--no-same-owner", "--no-same-permissions", "-C", tree]);
     await checkTree(tree, tree);
+    await checkFiles([tree], limits);
     await mergeTree(tree, workspace);
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }

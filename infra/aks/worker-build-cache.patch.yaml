@@ -1,0 +1,15 @@
+# Points the AKS worker at its content-addressed build store and the read-only dependency share.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, namespace: transforge4}
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          env:
+            - {name: TF4_BUILD_CACHE_DIR, value: /tf4-runs/build-cache}
+            - {name: TF4_VERIFY_BUILD_CACHE_SHARE, value: tf4-build-cache}
+            - {name: TF4_VERIFY_BUILD_CACHE_SECRET, value: tf4-build-cache-share}

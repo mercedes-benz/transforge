@@ -9,7 +9,7 @@ import type { Duplex } from "node:stream";
 import { z } from "zod";
 import { agentNamespace, kubectl, kubectlContext } from "../agents/crossplane.ts";
 import { runId } from "./artifacts.ts";
-import { canAct, type consoleAuth } from "./auth.ts";
+import { canAct, type consoleAuth, type Identity } from "./auth.ts";
 import { vncCloseCode } from "./vnc-close.ts";
 
 const podName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
@@ -73,7 +73,8 @@ export function vncUpgrade(server: Server, authenticate: ReturnType<typeof conso
   allowedOrigin: (origin: string) => boolean, lookup = vncPod, forward = portForward,
   logClose = (code: number) => console.info("VNC WebSocket close code:", code),
   logUpgrade = (entry: UpgradeLog) => console.info("VNC WebSocket upgrade:", JSON.stringify(entry)),
-  otherUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean) {
+  otherUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean,
+  allowedRun: (user: Identity, id: string) => Promise<boolean> = async () => true) {
   const active = new Set<Duplex>();
   server.on("upgrade", (req, socket, head) => {
     if (otherUpgrade?.(req, socket, head)) return;
@@ -102,6 +103,7 @@ export function vncUpgrade(server: Server, authenticate: ReturnType<typeof conso
       const user = await authenticate(req);
       if (!user) return fail("401 Unauthorized");
       if (!canAct(user, "launch")) return fail("403 Forbidden");
+      if (!await allowedRun(user, id)) return fail("404 Not Found");
       const key = req.headers["sec-websocket-key"];
       const protocols = req.headers["sec-websocket-protocol"];
       if (req.method !== "GET" || req.headers.upgrade?.toLowerCase() !== "websocket" ||

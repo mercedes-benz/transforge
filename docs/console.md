@@ -66,6 +66,19 @@ closed. The Console worker and CLI record the immutable candidate image in
 same settings to run `tests/verify-image-kind.test.ts` and
 `tests/enterprise-build-kind.test.ts`.
 
+ASP.NET Core candidates (playbook `dotnet-to-aspnet-core-react`) use the same
+packager image plus a .NET builder built from `images/agent-verify-builder-dotnet`.
+Set `TF4_VERIFY_DOTNET_BUILDER_IMAGE` to its immutable digest and provide exactly
+one NuGet source: `TF4_VERIFY_NUGET_OFFLINE_CACHE` (a hierarchical feed directory
+`<id>/<version>/` holding `<id>.<version>.nupkg`, its `.nupkg.sha512` and `<id>.nuspec`, the layout of a restored NuGet global-packages folder (lowercase ids; `dotnet nuget push` to a local folder writes a flat layout instead), copied into the builder; restore runs in
+locked mode) or `TF4_VERIFY_NUGET_MIRROR` (an `http(s)` NuGet v3 index URL that
+the build is allowed to reach). Both variables are optional for Spring Boot runs;
+without the builder image an ASP.NET Core run fails verification with a clear
+message before any namespace is created. When the offline feed is set the
+generation prompts list its packages in `contract/nuget-catalog.txt`. The
+Console verifier configuration file accepts the matching optional
+`dotnetBuilder` and `nugetMirror` keys.
+
 Enterprise database decisions require a sanitized legacy seed export, not a
 candidate-generated fixture. Place the file under the verifier-only
 `TF4_VERIFY_SEED_DIR` and enter its relative path and SHA-256 in Database
@@ -77,6 +90,27 @@ empty table. Missing, mismatched, or incomplete exports block verification.
 TF4 records the cited Torque/SQL structure in
 `inventory/schema-structure.json`; conflicting legacy declarations block
 structure parity rather than being silently normalized.
+
+When Laravel's static migration review is incomplete, use a version 2 export
+with the same table rows, plus `appliedMigrations` (the exact migration IDs
+recorded by the legacy migration runner, without `.php`) and `schema` (the
+independently introspected final table structure). Each schema table has
+`{name, columns}`; each column has `{name, type, primary, foreign?}`, where
+`type` is `text`, `decimal`, `integer`, `temporal`, `boolean`, or `binary`,
+and `foreign` names a referenced `{table, column}` in the same snapshot.
+Use the pinned legacy revision, run its own migrations and seeders in an
+isolated database, then capture the final schema, migration ledger and
+sanitized rows using read-only access to that same baseline. Do not derive
+the schema from seed row keys or from candidate output.
+
+Submit the version 2 export through the same path and digest fields. TF4
+checks migration coverage against the frozen source and validates the row
+export against every introspected table and column. The static evidence stays
+unchanged. `inventory/schema-structure-reconciled.json` and the conversion
+contract record the original static digest and unresolved entries alongside
+the baseline digest. Review these before approving the conversion contract:
+the live baseline describes what remains after all migrations, so tables
+renamed or dropped by migrations need not exist under their historic names.
 
 For mutation DB-diff, select **Read-only corporate snapshot Secret** and enter
 only its Kubernetes Secret name. The name references an operator-managed Secret
@@ -127,6 +161,19 @@ not proof that a build, contract check, or parity gate passed.
 **Current architecture** and **Target architecture** have independent evidence
 entries in the run workspace. For a presentation SVG, set
 `presentationArchitecture: { rawTokenBudget: 12000 }` in a twin playbook.
+
+For new twin conversions, `taskPlanning: { maxIterations: 2 }` enables the
+seven-step workflow: Analyse → Salvage → Analyse again → Architecture →
+Generated tasks → Implement all tasks → Deploy and test parity. Unselected
+salvage is shown as skipped. Plans are saved before AgentRun dispatch and include
+the domain analysis, architecture inventory counts, and configured output slices.
+Candidate-specific failed checks return to Generated tasks with the previous
+commit and check IDs. The cap includes the initial attempt (allowed: 1–5).
+Each attempt preserves its task plan (`twin-task-plan-N.json`), receipt
+(`receipts/twin-iteration-N.json`), and available gate evidence
+(`iterations/N/`). Infrastructure errors that propagate from the driver stop the
+run. Legacy-unavailable parity and promotion remain blocked. Candidate replay
+and no-dispatch preflight do not enter the repair loop.
 Omit the setting to skip both turns. Preflight never dispatches them. Each
 optional Crossplane turn reads the recorded model and proposes only an ordered
 selection of component IDs and relation indexes. TF4 rejects unknown IDs,

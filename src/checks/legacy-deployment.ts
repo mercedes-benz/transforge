@@ -2,11 +2,21 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
+import { deploymentFailure, sanitizeDeploymentReason, type StageFailure } from "./deployment-failure.ts";
 import { verifiedRuntimeReceipt, type CandidateBinding, type RuntimeReceipt } from "./legacy-evidence.ts";
 import type { SeedSummary } from "./legacy-seed-export.ts";
 import { verifiedNfrFunctional, type LiveNfrPlan } from "./live-nfr-plan.ts";
 import { observedSchema, torqueSchemaMatches, type legacyTorqueSchema } from "./legacy-torque-schema.ts";
+import { VerifierImageSignatureError, type SignatureFailure } from "./verify-registry.ts";
 
+const signatureMessages: Record<SignatureFailure, string> = {
+  "registry-unauthorized": "Deployment verification is blocked: the worker's verifier registry credential cannot read the image or its signature. Grant read-only access to that exact repository on the verifier pull token; do not skip signature verification.",
+  "signature-missing": "Deployment verification is blocked: the exact image digest has no TF4 signature. Scan, sign, and independently verify the exact image digest through the approved signing process, then retry from the failed step.",
+  "signature-mismatch": "Deployment verification is blocked: the image signature did not verify against the trusted TF4 key. Do not run the image; re-qualify the exact image digest through the approved signing process.",
+  unavailable: "Deployment verification is blocked: the verifier image signature could not be verified. Check registry read access and scan, sign, and independently verify the exact image digest through the approved signing process.",
+};
+
+const incomplete = "The deployment verifier did not establish manifest validity, probes, health, a datasource, applied Flyway, and production-schema isolation";
 const name = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
 const sha = z.string().regex(/^[a-f0-9]{64}$/);
 const tableName = z.string().regex(/^[A-Za-z_][\w.]{0,127}$/);
@@ -33,7 +43,8 @@ const checks = z.strictObject({
 export type DeployVerifier = (candidate: CandidateBinding, plan?: LiveNfrPlan) => Promise<z.input<typeof checks>>;
 
 type DeploymentVerdict = { passed: boolean; patchable: boolean; failures: string[]; receipt?: RuntimeReceipt;
-  nfrFunctional?: ReturnType<typeof verifiedNfrFunctional> };
+  blocked?: { check: "image-signature"; image: string; reason: SignatureFailure; message: string };
+  stageFailure?: StageFailure; nfrFunctional?: ReturnType<typeof verifiedNfrFunctional> };
 
 /** Verify Legacy Deployment. */
 export async function verifyLegacyDeployment(candidate: CandidateBinding | undefined,
@@ -44,14 +55,26 @@ export async function verifyLegacyDeployment(candidate: CandidateBinding | undef
     return { passed: false, patchable: false, failures: ["A complete sanitized legacy seed export is required."] };
   if (structure.unresolved.length || !structure.tables.length)
     return { passed: false, patchable: false, failures: ["A complete legacy schema structure contract is required."] };
-  const parsed = checks.safeParse(await verify(candidate, plan).catch(() => undefined));
+  let failure: ReturnType<typeof deploymentFailure> | undefined;
+  const result = await verify(candidate, plan).catch((error: unknown) => {
+    if (error instanceof VerifierImageSignatureError) return error;
+    failure = deploymentFailure(error);
+  });
+  if (failure) return { passed: false, patchable: failure.patchable, failures: [`${incomplete}: ${failure.stage?.stage ?? "unavailable"}: ${failure.reason}`],
+    ...(failure.stage && { stageFailure: failure.stage }) };
+  if (result instanceof VerifierImageSignatureError) {
+    const message = signatureMessages[result.reason];
+    return { passed: false, patchable: false, failures: [message],
+      blocked: { check: "image-signature", image: result.image, reason: result.reason, message } };
+  }
+  const parsed = checks.safeParse(result);
   if (!parsed.success) return { passed: false, patchable: true,
-    failures: ["The deployment verifier did not establish manifest validity, probes, health, a datasource, applied Flyway, and production-schema isolation."] };
+    failures: [`${incomplete}: schema: ${sanitizeDeploymentReason(parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; "))}`] };
   const item = parsed.data;
   const receipt = verifiedRuntimeReceipt(candidate, "deployment", item.receipt);
   const failures: string[] = [];
   if (!torqueSchemaMatches(structure, item.observedSchema))
-    failures.push("Flyway schema does not match the complete Torque structure contract.");
+    failures.push("Flyway schema does not match the complete legacy structure contract.");
   if (!receipt || !item.image.endsWith(`@${candidate.imageDigest}`) || /:latest@/.test(item.image))
     failures.push("Deployment image does not match the immutable candidate image.");
   const expected = new Set(structure.tables.map(table => table.name));

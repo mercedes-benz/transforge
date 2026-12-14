@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
 id: java-struts-to-spring-react
+targetStack: { java: 21, springBoot: "4.0.10", react: "18.3.1" }
 title: Java Struts to Spring Boot and React
 skills: [source-fidelity-v2, java-migration, dependency-pinning, api-wiring, verification-evidence, escalation]
 spec:

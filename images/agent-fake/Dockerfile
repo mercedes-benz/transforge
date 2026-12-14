@@ -7,6 +7,6 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
     && rm -rf /var/lib/apt/lists/*
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /opt/agent
-COPY images/shared/contract.mjs images/shared/fake.mjs ./
+COPY images/shared/contract.mjs images/shared/context-manifest.mjs images/shared/fake.mjs ./
 USER 10001:10001
 ENTRYPOINT ["node", "/opt/agent/fake.mjs"]

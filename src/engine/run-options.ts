@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
+import { executionPolicy } from "../config/env.ts";
 
 /** Defines models. */
-export const models = { primary: "gpt-6.2-sol", secondary: "gpt-6-luna" } as const;
+export const { models } = executionPolicy();
 const model = z.enum([models.primary, models.secondary]);
 export const legacyUnavailableReason = z.string().trim().min(1).max(240).regex(/^\P{Cc}+$/u);
 /** Run Modes. */

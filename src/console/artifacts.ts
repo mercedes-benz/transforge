@@ -9,7 +9,10 @@ import { takeoverBudgetEstimate } from "../agents/agent.ts";
 import { readGenerationBudget } from "../engine/generation-budget.ts";
 import { dispatchRevisionFile, dispatchRevisionSummary } from "../engine/legacy-dispatch-revision.ts";
 import { revisionReceipt, revisionSummary } from "../engine/legacy-slice-revision.ts";
-import { architectureFiles } from "../engine/twin-architecture.ts";
+import { architectureFiles, architectureManifest } from "../engine/twin-architecture.ts";
+import type { TwinState } from "../engine/twin-run-state.ts";
+import { twinAnalysisFile, twinAnalysisSchema, twinIterationFile, twinIterationSchema,
+  twinSourceAnalysisFile, twinTaskPlanFile, twinTaskPlanSchema } from "../engine/twin-task-plan.ts";
 import { readRunProgress } from "./progress.ts";
 
 /** Run Id. */
@@ -26,7 +29,8 @@ const inventoryCoverage = z.object({
   blocking: z.array(z.string()).max(20),
 });
 const status = z.object({ state: z.string(), at: z.string(), failures: z.array(z.string()).optional(),
-  decisionRound: z.number().int().nonnegative().optional(),
+  commit: z.string().regex(/^[a-f0-9]{40}$/).optional().catch(undefined),
+  decisionRound: z.number().int().nonnegative().optional(), contractDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   cluster: z.literal("kind-tf4").optional(), egressIsolation: z.literal("unenforced").optional() });
 const verdict = z.object({ passed: z.boolean(), perScenario: z.record(z.string(), z.object({
   passed: z.boolean(), score: z.number().optional(), nativeScore: z.number().optional(),
@@ -88,6 +92,8 @@ export async function containedFile(root: string, relative: string) {
   } catch { return; }
 }
 
+export const nfrSchemaFile = (root: string) => containedFile(root, "nfr_schema.json");
+
 async function json<T>(root: string, relative: string, schema: z.ZodType<T>): Promise<T | undefined> {
   const file = await containedFile(root, relative);
   if (!file) return;
@@ -124,7 +130,7 @@ export async function reportList(root: string) {
 }
 
 /** Returns artifacts. */
-export async function artifacts(root: string, detail = true) {
+export async function artifacts(root: string, detail = true, twinState?: TwinState) {
   const [recordedStatus, links, parity, roles, colour, browserChecks, builds, generationBudget, generationPlanRevision, dispatchRevision] = await Promise.all([
     runStatus(root), json(root, "coverage.json", coverage), json(root, "parity.json", twin),
     json(root, "authorization.json", authorization), json(root, "decoder-parity.json", decoder),
@@ -135,10 +141,31 @@ export async function artifacts(root: string, detail = true) {
   ]);
   const common = { status: recordedStatus, coverage: links?.coverage, parity, authorization: roles, colour, browser: browserChecks, builds, generationBudget,
     generationPlanRevision, dispatchRevision };
-  if (!detail) return { ...common, turns: [], docs: [] as string[], architecture: [] as (typeof architectureFiles)[number][], images: [] as string[], checks: [], twins: [], budgetStopped: false, rawTokens: 0, estimatedTakeoverTokens: 0 };
+  if (!detail) return { ...common, turns: [], docs: [] as string[], architecture: [] as (typeof architectureFiles)[number][], images: [] as string[], checks: [], twins: [], budgetStopped: false, rawTokens: 0, estimatedTakeoverTokens: 0, twinPlanning: undefined };
   const progress = readRunProgress(root, containedFile);
-  const architecture = (await Promise.all(architectureFiles.map(async file => await containedFile(root, file) ? file : undefined)))
-    .filter(file => file !== undefined);
+  const source = await json(root, twinSourceAnalysisFile, twinAnalysisSchema);
+  const twinPlanning = source && {
+    source, domains: await json(root, twinAnalysisFile, twinAnalysisSchema),
+    iterations: (await Promise.all(Array.from({ length: 5 }, async (_, index) => {
+      const iteration = index + 1;
+      const plan = await json(root, twinTaskPlanFile(iteration), twinTaskPlanSchema);
+      return plan?.iteration === iteration ? { plan, receipt: await json(root, twinIterationFile(iteration), twinIterationSchema) } : undefined;
+    }))).filter(item => item !== undefined),
+  };
+  const latest = twinPlanning?.iterations.at(-1);
+  const model = await json(root, "architecture-model.json", architectureManifest);
+  const active = twinState?.transitions.at(-1);
+  const verified = active && twinState?.transitions.findLast(event => event.iteration === active.iteration && event.artifacts);
+  const qualified = active ? !!verified?.commit && verified.commit === model?.candidate?.revision &&
+    verified.iteration === model?.verifiedIteration && !active.retrying :
+    model?.verifiedIteration === (latest?.plan.iteration ?? 1) &&
+    model?.candidate?.revision === recordedStatus?.commit && !!recordedStatus?.commit && !latest?.receipt?.retrying;
+  const architecture = (await Promise.all(architectureFiles.filter(file => file.startsWith("architecture-baseline") ||
+    (file === "architecture-model.json" && model && !model.candidate) ||
+    (qualified && (!active || verified?.artifacts?.some(pointer => pointer === file))))
+    .map(async file => await containedFile(root, file) ? file : undefined))).filter(file => file !== undefined);
+  const architectureReports = (await Promise.all(["inventory/architecture-contract.json", "inventory/architecture-verdict.json"]
+    .map(async file => await containedFile(root, file) ? file : undefined))).filter(file => file !== undefined);
   const turns = (await Promise.all((await names(root, "agent", true)).map(async id => {
     const dir = `agent/${id}`;
     const [record, spec, result, files, resource, finished] = await Promise.all([
@@ -157,7 +184,7 @@ export async function artifacts(root: string, detail = true) {
     json(root, "inventory-coverage-reviewed.json", inventoryCoverage)
       .then(reviewed => reviewed ?? json(root, "inventory-coverage.json", inventoryCoverage)),
   ]);
-  const presentation = /^(?:\d+-)?architecture-presentation-(?:baseline|candidate)(?:\.json)?$/;
+  const presentation = /^(?:\d+-)?architecture-presentation-(?:baseline|candidate)(?:-iteration-\d+)?(?:\.json)?$/;
   const budgets = await Promise.all(receipts.filter(file => file.endsWith(".json")).map(async file =>
     ({ file, receipt: await json(root, `receipts/${file}`, budgetReceipt) })));
   const budgetStopped = budgets.some(({ file, receipt }) => !presentation.test(file) && receipt?.stoppedForBudget) ||
@@ -172,7 +199,8 @@ export async function artifacts(root: string, detail = true) {
     const match = target.find(file => path.basename(file) === name);
     return match ? [{ name: path.basename(name, ".png"), reference, target: match }] : [];
   });
-  return { ...common, progress: await progress, docs, architecture, contract: contractGate, promotion: promoted, inventory, turns: turns.map(({ images: _images, result: _result, ...turn }) => turn),
+  return { ...common, progress: await progress, docs, architecture, architectureReports, contract: contractGate, promotion: promoted, inventory, twinPlanning,
+    nfrContractAvailable: Boolean(await nfrSchemaFile(root)), turns: turns.map(({ images: _images, result: _result, ...turn }) => turn),
     images: [...(contactSheet ? ["contact-sheet.png"] : []), ...turns.flatMap(turn => turn.images)], twins, budgetStopped, rawTokens, estimatedTakeoverTokens,
     checks: turns.flatMap(turn => turn.result ? [{ label: turn.label, ...turn.result }] : []) };
 }

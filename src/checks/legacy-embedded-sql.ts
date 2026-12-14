@@ -53,11 +53,11 @@ function embedded(text: string, path: string) {
 }
 
 /** Scan Legacy Sql. */
-export async function scanLegacySql(root: string, paths: readonly string[]) {
+export async function scanLegacySql(root: string, paths: readonly string[], extensions = /\.(sql|java|jsp)$/i) {
   const sites: ReturnType<typeof legacySqlSites>["sites"] = [];
   const skipped = [];
   for (const path of [...new Set(paths)].sort()) {
-    if (!/\.(sql|java|jsp)$/i.test(path)) continue;
+    if (!extensions.test(path)) continue;
     try {
       const source = await readLegacyText(root, path);
       const result = /\.sql$/i.test(path) ? legacySqlSites(source, path) : embedded(source, path);

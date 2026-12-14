@@ -3,20 +3,49 @@
 // SPDX-License-Identifier: EPL-2.0
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { preflightCrossplane } from "../agents/crossplane.ts";
+import { runnerPlatform } from "../agents/runner-platform.ts";
+import type { BrowserBlocks } from "../blocks/browser.ts";
 import type { Esb } from "../esb/index.ts";
+import { conversionFormSecret } from "../project/legacy-auth.ts";
 import type { resolveProject } from "../project/resolve.ts";
 import type { Project } from "../project/schema.ts";
 import { gitAsync, removeTree } from "./fsutil.ts";
 import { remoteTarget } from "./publish-target.ts";
+import { effectiveScaling } from "./scaling.ts";
 import { cloneSource } from "./source-bundle.ts";
-import type { RunArgs } from "./types.ts";
+import type { RunArgs, Stage } from "./types.ts";
+
+/** Makes the project's opted-in scaling features available to stages; nothing consumes them yet. */
+export function attachScaling<T extends { project: Pick<Project, "scaling"> }>(stage: Stage, resolved: T) {
+  stage.scaling = effectiveScaling(resolved.project.scaling);
+  return resolved;
+}
 
 export const workerPreflightStep = "worker:crossplane-preflight";
 
 /** Keeps worker preflight in the durable timeline of newly queued runs. */
-export function runWorkerPreflight(esb: Esb, preflight = preflightCrossplane) {
+export function runWorkerPreflight(esb: Esb, preflight = runnerPlatform.preflight) {
   return esb.step(workerPreflightStep, preflight);
+}
+
+/** Records evidence for a read-only, unauthenticated baseline before conversion. */
+export async function maybeRecordSpiderBaseline(stage: Pick<Stage, "run">, blocks: BrowserBlocks,
+  runDir: string, resolved: ReturnType<typeof resolveProject>, options: RunArgs["options"]) {
+  const { playbook, project } = resolved;
+  if (!playbook.parityEngines?.includes("spider") || project.legacyAuth || options?.modes.sourceOnly ||
+      options?.operator?.authMode === "interactive-novnc") return;
+  if (options?.oldApplicationUrl && options.oldApplicationUrl !== project.oldApplicationUrl) return;
+  const url = URL.parse(project.oldApplicationUrl ?? "");
+  const readOnlyPaths = project.parityReadOnlyPaths;
+  if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash ||
+      !readOnlyPaths?.length) return;
+  const approvedHosts = (process.env.TF4_CONSOLE_LEGACY_HOSTS ?? "").split(",").map(host => host.trim().toLowerCase());
+  if (!approvedHosts.includes(url.host)) return;
+  if (!blocks.spiderBaseline) throw new Error("The selected runtime does not support spider evidence.");
+  const recordBaseline = blocks.spiderBaseline.bind(blocks);
+  await stage.run("parity:spider-baseline", () => recordBaseline({
+    origin: url.origin, entry: url.pathname, readOnlyPaths: [...new Set([url.pathname, ...readOnlyPaths])],
+  }, path.join(runDir, "parity-evidence")));
 }
 
 /** Prepares the frozen source and target checkout. */
@@ -45,12 +74,16 @@ export async function prepare(runDir: string, source: Project["source"], targetR
 }
 
 /** Validates enterprise and local conversion prerequisites. */
-export function runMode(resolved: ReturnType<typeof resolveProject>, options: RunArgs["options"]) {
-  if (resolved.project.legacyAuth && (options?.operator?.authMode !== "interactive-novnc" ||
+export function runMode(resolved: ReturnType<typeof resolveProject>, options: RunArgs["options"], env = process.env) {
+  const auth = resolved.project.legacyAuth;
+  if (auth && (options?.operator?.authMode !== "interactive-novnc" ||
     options.oldApplicationUrl !== resolved.project.oldApplicationUrl))
-    throw new Error("The legacy SSO profile requires interactive noVNC at the configured URL.");
-  const interactive = resolved.playbook.interactiveParity;
+    throw new Error("The legacy authentication profile requires interactive noVNC at the configured URL.");
+  if (auth?.type === "form" && !conversionFormSecret({ ...resolved.project, legacyAuth: auth }, env))
+    throw new Error("The legacy form credential binding is not approved.");
   const remote = remoteTarget(resolved.project.target.repo);
+  const parity = resolved.playbook.interactiveParity;
+  const interactive = parity?.remoteOnly && !remote && options?.operator?.authMode !== "interactive-novnc" ? undefined : parity;
   const nfr = resolved.playbook.spec?.nfrSchema;
   const sourceOnly = options?.modes.sourceOnly && resolved.project.sourceOnly;
   if (options?.modes.deferParity && (!sourceOnly || !interactive || !resolved.project.sessionReadySelector ||
