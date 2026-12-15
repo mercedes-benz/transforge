@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: EPL-2.0
 import { z } from "zod";
 
-/** Defines screen Path. */
-export const screenPath = z.string().min(2).max(400).regex(/^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?-]+$/)
+/** Defines screen Path: the root path or an absolute path without a leading double slash. */
+export const screenPath = z.string().min(1).max(400).regex(/^\/(?:(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?-]+)?$/)
   .refine(value => !/%(?:2e|2f|5c)|\.{2}|%0[ad]/i.test(value), "Unsafe parity screen path.");
 
 /** Defines parity Screen. */

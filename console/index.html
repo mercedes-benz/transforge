@@ -103,6 +103,13 @@
         <button type="button" data-adopt-playbook hidden>Adopt bundled playbook revision</button>
         <output aria-live="polite"></output>
       </fieldset>
+      <fieldset id="parity-threshold" hidden><legend>Screen parity threshold</legend>
+        <p>Playbook default minimum SSIM: <span data-playbook-minssim></span>. Project value: <span data-project-minssim></span>. <span data-parity-set-by></span></p>
+        <label>Minimum SSIM for new runs (0.5 to 1)<input data-parity-minssim type="number" min="0.5" max="1" step="0.01"></label>
+        <button type="button" data-save-parity-threshold>Save threshold</button>
+        <button type="button" data-reset-parity-threshold>Reset to playbook default</button>
+        <output aria-live="polite"></output>
+      </fieldset>
       <label>Source Repo / Artifact URI<input name="source" maxlength="500" placeholder="https://… or a staged repository"></label>
       <label>Fingerprint files (ZIP, manifest, or test files)<input name="fingerprintFiles" type="file" multiple></label>
       <output id="stack-recommendation" role="status"></output>
@@ -115,6 +122,10 @@
         <label>Compute Profile<select name="computeProfile"></select></label>
         <p id="compute-notice" class="muted"></p>
         <label>Embedding Model<select name="embeddingModel"><option value="text-embedding-3-large">text-embedding-3-large</option></select></label>
+        <label>Per-Turn Token Budget (e.g. 150000, 600000, 1000000)<input name="perTurnRawTokens" type="number" min="50000" max="5000000" step="50000" value="1000000"></label>
+        <label>Per-Run Token Budget<input name="perRunRawTokens" type="number" min="100000" max="500000000" step="1000000" value="150000000"></label>
+        <label>Max Wave / Repair Iterations<input name="maxConvertIterations" type="number" min="1" max="20" value="6"></label>
+        <label>Max Parallel Slices<input name="maxParallelSlices" type="number" min="1" max="32" value="8"></label>
       </fieldset>
       <label>Legacy App URL<input name="oldApplicationUrl" type="url" required maxlength="500" placeholder="http://localhost:18300"></label>
       <fieldset data-legacy-decisions hidden><legend>Legacy operator decisions</legend>

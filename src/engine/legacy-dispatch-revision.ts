@@ -46,6 +46,15 @@ const pairReview = z.object({
   }),
 });
 
+async function scopedEntryPoint(runDir: string, sourceCommit: string, sha256: string) {
+  try {
+    const scope = JSON.parse(await readFile(path.join(runDir, "inventory", "module-scope.json"), "utf8")) as {
+      sourceCommit?: string; entryPointSha256?: string;
+    };
+    return scope.sourceCommit === sourceCommit && scope.entryPointSha256 === sha256;
+  } catch { return false; }
+}
+
 /** Returns wave Dispatch Review. */
 export async function waveDispatchReview(runDir: string, entryPoints: EntryPointBinding, completed: ReadonlySet<string>,
   profile?: Parameters<typeof frozenDispatchProofs>[3]) {
@@ -58,7 +67,8 @@ export async function waveDispatchReview(runDir: string, entryPoints: EntryPoint
   if (raw === undefined) return { units, warnings, invoked, obligations };
   const { sha256, ...payload } = JSON.parse(raw);
   const summary = dispatchRevisionSummary.parse({ ...payload, sha256 });
-  if (summary.sourceCommit !== entryPoints.sourceCommit || summary.parentEntryPointSha256 !== entryPoints.sha256 ||
+  if (summary.sourceCommit !== entryPoints.sourceCommit ||
+      (summary.parentEntryPointSha256 !== entryPoints.sha256 && !await scopedEntryPoint(runDir, entryPoints.sourceCommit, entryPoints.sha256)) ||
       summary.sha256 !== digest(payload)) throw new Error("Frozen dispatch revision is not bound to the source and entry-point contract.");
   const { pairs, coverage } = pairReview.parse(payload.scanned);
   const byId = new Map(pairs.map(pair => [pair.id, pair]));
@@ -204,7 +214,8 @@ export async function dispatchPublicationBlock(runDir: string, entryPoints: Entr
     const raw = await readFile(path.join(runDir, dispatchRevisionFile), "utf8");
     const { sha256, ...payload } = JSON.parse(raw);
     const revision = dispatchRevisionSummary.parse({ ...payload, sha256 });
-    if (revision.sourceCommit !== entryPoints.sourceCommit || revision.parentEntryPointSha256 !== entryPoints.sha256 ||
+    if (revision.sourceCommit !== entryPoints.sourceCommit ||
+        (revision.parentEntryPointSha256 !== entryPoints.sha256 && !await scopedEntryPoint(runDir, entryPoints.sourceCommit, entryPoints.sha256)) ||
         sha256 !== digest(payload)) return "Frozen dispatch revision is not bound to the source and entry-point contract.";
     const { reviewRequired, dynamic, unmatched, unresolvedMappings, unread } = revision.counts;
     if (reviewRequired || dynamic || unmatched || unresolvedMappings || unread)

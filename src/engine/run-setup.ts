@@ -6,19 +6,27 @@ import path from "node:path";
 import { runnerPlatform } from "../agents/runner-platform.ts";
 import type { BrowserBlocks } from "../blocks/browser.ts";
 import type { Esb } from "../esb/index.ts";
+export { freezeParityThreshold, recordParityThreshold, withoutParityThreshold } from "./parity-threshold.ts";
 import { conversionFormSecret } from "../project/legacy-auth.ts";
 import type { resolveProject } from "../project/resolve.ts";
 import type { Project } from "../project/schema.ts";
 import { gitAsync, removeTree } from "./fsutil.ts";
 import { remoteTarget } from "./publish-target.ts";
-import { effectiveScaling } from "./scaling.ts";
+import { recordParityThreshold } from "./parity-threshold.ts";
+import { frozenScaling, recordScaling } from "./scaling.ts";
 import { cloneSource } from "./source-bundle.ts";
 import type { RunArgs, Stage } from "./types.ts";
 
-/** Makes the project's opted-in scaling features available to stages; nothing consumes them yet. */
-export function attachScaling<T extends { project: Pick<Project, "scaling"> }>(stage: Stage, resolved: T) {
-  stage.scaling = effectiveScaling(resolved.project.scaling);
+/** Makes the run's frozen scaling features available to stages. */
+export async function attachScaling<T extends { project: Pick<Project, "scaling"> }>(stage: Stage, resolved: T, runDir: string) {
+  stage.scaling = await frozenScaling(runDir, resolved.project.scaling);
   return resolved;
+}
+
+/** Records the settings a run froze at start: its parity threshold and scaling. */
+export async function recordRunSettings(runDir: string, resolved: Parameters<typeof recordParityThreshold>[1], stage: Pick<Stage, "scaling">) {
+  await recordParityThreshold(runDir, resolved);
+  if (stage.scaling) await recordScaling(runDir, stage.scaling);
 }
 
 export const workerPreflightStep = "worker:crossplane-preflight";
@@ -83,7 +91,8 @@ export function runMode(resolved: ReturnType<typeof resolveProject>, options: Ru
     throw new Error("The legacy form credential binding is not approved.");
   const remote = remoteTarget(resolved.project.target.repo);
   const parity = resolved.playbook.interactiveParity;
-  const interactive = parity?.remoteOnly && !remote && options?.operator?.authMode !== "interactive-novnc" ? undefined : parity;
+  const base = parity?.remoteOnly && !remote && options?.operator?.authMode !== "interactive-novnc" ? undefined : parity;
+  const interactive = base && { ...base, minSsim: resolved.project.parityThreshold?.minSsim ?? base.minSsim };
   const nfr = resolved.playbook.spec?.nfrSchema;
   const sourceOnly = options?.modes.sourceOnly && resolved.project.sourceOnly;
   if (options?.modes.deferParity && (!sourceOnly || !interactive || !resolved.project.sessionReadySelector ||

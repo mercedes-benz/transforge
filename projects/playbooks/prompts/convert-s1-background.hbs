@@ -1,5 +1,0 @@
-{{!--
-SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
-SPDX-License-Identifier: EPL-2.0
---}}
-Implement only the opening room background on a 560x384 canvas. Package the read-only artwork in web/build.mjs under web/dist and serve it at / via web/serve.mjs using PORT. Use the source start room and draw the linked-room tile pieces from salvaged composition/background-tables.json in C, B, D, A, foreground order, preserving baselines, top lip, masks, variants and byte-column offsets. Compose packed display bytes from art/hgr.json, applying the source bitwise masks to all eight bits. Package the supplied hires.mjs rule unchanged and use decodeHgrNtsc for final canvas output: filter the composed packed rows before line doubling, not individual sprites. Keep the logical screen and game coordinates at 280x192; only the final canvas is 560x384. On an existing target preserve simulation, input, probe hooks, layout, and the full composition path; do not change which objects are drawn. Never bake the reference's pixels.

@@ -20,7 +20,7 @@ export async function operatorDecisionsRoute(req: IncomingMessage, repo: string,
       await readOperatorDecisionsReview(root, status.decisionRound) : undefined;
     if (!review) return [404, { error: "This run is not waiting for operator decisions." }];
     if (!canApprove) return [200, { metrics: review.metrics }];
-    const groups = await operatorDecisionGroups(repo, review, await timeline(repo, id));
+    const groups = await operatorDecisionGroups(repo, review, await timeline(repo, id), true);
     return [200, { ...review, groups }];
   }
   if (req.method !== "POST") return [405, { error: "Method not allowed." }];

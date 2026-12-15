@@ -94,7 +94,9 @@ export async function verifyLegacyWave(target: string, entryPoints: LegacyEntryP
   for (const item of [...badClients, ...badScreens]) implicated.add(item.file);
   for (const file of [...wiring?.typescript.invalidFiles ?? [], ...wiring?.typescript.forbidden ?? []])
     implicated.add(file.replace(/:\d+$/, ""));
-  if (structural.failures.length && build.passed) {
+  if (structural.failures.length) {
+    implicated.add("backend/pom.xml");
+    implicated.add("backend/src/main/resources/application.properties");
     for (const message of structural.failures) for (const [file] of message.matchAll(/(?:backend|web)\/[\w./-]+/g)) implicated.add(file);
   }
   const endpointFailures = await Promise.all((graph?.graph.unwired ?? []).map(async key => {
@@ -130,10 +132,16 @@ export async function verifyLegacyWave(target: string, entryPoints: LegacyEntryP
       ...graph!.graph.invalid ? [backend === "aspnet-core" ?
         "C# call graph could not analyze the candidate sources. Expected valid C# sources with unique fully qualified types." :
         "Java call graph could not analyze the candidate sources. Expected valid Java 17 sources with unique fully qualified types."] :
-        graph!.graph.missing.map(key => `Missing ${label} endpoint: ${key}. Expected: ${form}` +
-          javaProofDiagnostic(actions.find(action => entryHandler(action).key === key), review, "route")),
+        graph!.graph.missing.map(key => {
+          const action = actions.find(item => entryHandler(item).key === key);
+          return `Missing ${label} endpoint: ${key}` +
+            (action ? ` (file ${entryHandler(action).file}, route "${action.api.route}", client ${action.api.file}#${action.api.exportName})` : "") +
+            `. Expected: ${form}` + javaProofDiagnostic(action, review, "route");
+        }),
       ...endpointFailures.map(item => item.diagnostic),
-      ...wiring.typescript.unwired.map(key => `Unwired screen: ${key.file}#${key.exportName}. Expected: ${screenForm}`),
+      ...wiring.typescript.unwired.map(key => `Unwired screen: ${key.file}#${key.exportName}` +
+        (key.requiredApi?.length ? ` (import ${key.requiredApi.map(api => `{ ${api.exportName} } from "../api/${path.posix.basename(api.file).replace(/\.ts$/, ".js")}"`).join(", ")})` : "") +
+        `. Expected: ${screenForm}`),
       ...clientRequirement ? [clientRequirement, ...clientFailures] : [],
       ...wiring.typescript.invalidFiles.map(file => `Invalid TypeScript source: ${file}. Expected valid TypeScript/JSX syntax and statically resolvable candidate modules.`),
       ...wiring.typescript.forbidden.map(file => `Forbidden client source or import: ${file}. Use an approved statically resolved dependency and guarded same-origin API calls.`),

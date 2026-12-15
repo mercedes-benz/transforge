@@ -4,6 +4,7 @@
 import { el } from "./detail.mjs";
 import { legacyDecisionFields } from "./legacy-decisions.mjs";
 import { zipFilenames } from "./fingerprint-zip.mjs";
+import { parityThresholdFields } from "./parity-threshold.mjs";
 import { playbookRevisionFields } from "./playbook-revision.mjs";
 
 const doc = globalThis.document;
@@ -27,6 +28,7 @@ export function launcher({ api, session, started, project: currentProject }) {
   const unavailableReason = doc.querySelector("#legacy-unavailable-reason");
   const loadLegacyDecisions = legacyDecisionFields(form, api, session);
   const loadPlaybookRevision = playbookRevisionFields(form, api);
+  const loadParityThreshold = parityThresholdFields(form, api);
   let catalog;
   let lastProject;
   let replayPreference = false;
@@ -34,7 +36,9 @@ export function launcher({ api, session, started, project: currentProject }) {
   const creating = () => input("project").value === "__new__";
   const updatePlaybookRevision = () => {
     const project = input("project").value, id = input("playbook").value;
-    void loadPlaybookRevision(catalog.playbooks.some(book => book.project === project && book.id === id) ? project : undefined, id);
+    const cataloged = catalog.playbooks.some(book => book.project === project && book.id === id) ? project : undefined;
+    void loadPlaybookRevision(cataloged, id);
+    void loadParityThreshold(cataloged);
   };
   const updateUnavailable = () => {
     unavailableSetting.hidden = creating() || !catalog.playbooks.some(book => book.id === input("playbook").value && book.allowUnavailableLegacyRuntime);
@@ -89,7 +93,7 @@ export function launcher({ api, session, started, project: currentProject }) {
     doc.querySelector("#new-project-fields").hidden = !creating();
     doc.querySelector("#operator-settings").hidden = kind !== "conversion";
     for (const key of ["source", "name", "definition"]) input(key).required = creating();
-    input("source").readOnly = !creating();
+    input("source").readOnly = false;
     if (!creating()) {
       input("source").value = project?.source ?? "";
       input("oldApplicationUrl").value = project?.oldApplicationUrl ?? project?.baseline ?? "";
@@ -99,7 +103,7 @@ export function launcher({ api, session, started, project: currentProject }) {
       for (const key of ["primary", "secondary"]) input(key).value = catalog.models[key];
       for (const key of modeKeys) input(key).checked = true;
     }
-    input("target").readOnly = !creating();
+    input("target").readOnly = false;
     input("crawlPageLimit").value = project?.launch?.operator.crawlPageLimit ?? 2000;
     const books = catalog.playbooks.filter(item => item.kind === kind && (!item.project || item.project === project?.id));
     input("playbook").replaceChildren(...books.filter(item => item.project || !books.some(other => other.project && other.id === item.id))
@@ -222,8 +226,14 @@ export function launcher({ api, session, started, project: currentProject }) {
         update();
         start.disabled = true;
       }
+      const runOverrides = kind === "conversion" ? {
+        ...(/^https?:\/\//i.test(input("source")?.value ?? "") && { sourceRepo: input("source").value.trim() }),
+        ...(/^https?:\/\//i.test(input("target")?.value ?? "") && { targetRepo: input("target").value.trim() }),
+        ...Object.fromEntries(["perTurnRawTokens", "perRunRawTokens", "maxConvertIterations", "maxParallelSlices"]
+          .flatMap(key => Number.isFinite(input(key)?.valueAsNumber) ? [[key, input(key).valueAsNumber]] : [])),
+      } : {};
       const { id } = await api("/api/runs", { project,
-        oldApplicationUrl: modes.legacyRuntimeUnavailable ? undefined : oldApplicationUrl, ...selection });
+        oldApplicationUrl: modes.legacyRuntimeUnavailable ? undefined : oldApplicationUrl, ...selection, ...runOverrides });
       dialog.close();
       await started(id);
     } catch (error) { notice.textContent = error.message; }

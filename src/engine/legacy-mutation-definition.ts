@@ -11,7 +11,7 @@ const scalar = z.union([z.string().max(500), z.number().int(), z.boolean()]);
 const field = identifier.refine(value => !/password|passwd|secret|credential|token|session|authorization|api_?key/i.test(value));
 const request = z.strictObject({
   method: z.enum(["POST", "PUT", "PATCH", "DELETE"]),
-  path: screenPath.refine(value => !/[?%]/.test(value) && !/(?:^|[/.])(?:log|sign)[_-]?out(?:$|[/.])/i.test(value)),
+  path: screenPath.refine(value => value !== "/" && !/[?%]/.test(value) && !/(?:^|[/.])(?:log|sign)[_-]?out(?:$|[/.])/i.test(value)),
   encoding: z.enum(["form", "json"]),
   fields: z.record(field, scalar).refine(value => Object.keys(value).length <= 32),
 });

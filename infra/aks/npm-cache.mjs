@@ -27,8 +27,54 @@ export function checkLockfile(lock) {
   }
 }
 
+
+const allows = (list, value) => {
+  if (!Array.isArray(list) || !list.length) return true;
+  if (list.includes("!" + value)) return false;
+  const named = list.filter(item => !item.startsWith("!"));
+  return !named.length || named.includes(value);
+};
+const version = text => /^v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?/.exec(text.trim());
+const triple = text => { const match = version(text); return match && [1, 2, 3].map(index => /^\d+$/.test(match[index] ?? "") ? Number(match[index]) : 0); };
+const compare = (left, right) => left.reduce((result, part, index) => result || part - right[index], 0);
+const comparator = (text, current) => {
+  const match = /^(\^|~|>=|<=|>|<|=)?\s*(.+)$/.exec(text.trim());
+  const base = match && triple(match[2]);
+  if (!base || /^[*xX]?$/.test(match[2])) return true;
+  switch (match[1]) {
+    case "^": return compare(current, base) >= 0 && current[0] === base[0] && (base[0] > 0 || current[1] === base[1]);
+    case "~": return compare(current, base) >= 0 && current[0] === base[0] && current[1] === base[1];
+    case ">=": return compare(current, base) >= 0;
+    case ">": return compare(current, base) > 0;
+    case "<=": return compare(current, base) <= 0;
+    case "<": return compare(current, base) < 0;
+    default: return compare(current, base) === 0;
+  }
+};
+/** Returns whether a lockfile engines.node range admits the running Node; ranges it cannot read are treated as satisfied. */
+export const nodeAdmitted = (range, node = process.version) => {
+  const current = triple(node);
+  if (typeof range !== "string" || !current) return true;
+  return range.split("||").some(group => (group.match(/(?:[<>=~^]+\s*)?[^\s<>=~^|]+/g) ?? []).every(item => comparator(item, current)));
+};
+
+/** Detects the C library of the running Node on Linux. */
+export const runtimeLibc = () => process.platform !== "linux" ? undefined : process.report?.getReport().header.glibcVersionRuntime ? "glibc" : "musl";
+
+/** Lists lockfile packages that apply to this platform but are not installed under the work directory. */
+export function missingPlatformPackages(lock, root, platform = { os: process.platform, cpu: process.arch, libc: runtimeLibc(), node: process.version },
+  installed = folder => existsSync(path.join(folder, "package.json"))) {
+  const missing = [];
+  for (const [packagePath, item] of Object.entries(lock.packages)) {
+    if (!packagePath || item.link || !allows(item.os, platform.os) || !allows(item.cpu, platform.cpu) ||
+        (platform.libc && !allows(item.libc, platform.libc)) || (item.optional && !nodeAdmitted(item.engines?.node, platform.node))) continue;
+    if (!installed(path.join(root, packagePath))) missing.push(packagePath.replace(/^.*node_modules\//, "") + "@" + (item.version ?? "unknown"));
+  }
+  return missing;
+}
+
 /** Verifies source hashes before use and proves that npm did not change the staged manifests. */
-export function useCache(mode, source, cache, hashes, install = execFileSync) {
+export function useCache(mode, source, cache, hashes, install = execFileSync, platform = undefined, installed = undefined) {
   if (!["warm", "prove"].includes(mode) || typeof source !== "string" || !path.isAbsolute(cache ?? "") ||
       hashes.length !== manifestNames.length || !hashes.every(hash => /^[a-f0-9]{64}$/.test(hash)))
     throw new Error("Expected warm|prove, a manifest directory, an absolute cache path, and both SHA-256 values.");
@@ -42,13 +88,16 @@ export function useCache(mode, source, cache, hashes, install = execFileSync) {
     check(source);
     for (const name of manifestNames) copyFileSync(path.join(source, name), path.join(work, name));
     check(work);
-    checkLockfile(JSON.parse(readFileSync(path.join(work, "package-lock.json"), "utf8")));
+    const lock = JSON.parse(readFileSync(path.join(work, "package-lock.json"), "utf8"));
+    checkLockfile(lock);
     install("npm", ["ci", "--ignore-scripts", "--no-fund", "--no-audit", "--cache", cache, "--registry", registry,
       "--replace-registry-host=always", ...(mode === "prove" ? ["--offline"] : ["--prefer-offline"])],
     { cwd: work, stdio: ["ignore", "inherit", "inherit"],
       env: mode === "warm" ? { ...process.env, npm_config_loglevel: "verbose", npm_config_fetch_retries: "0" } : process.env });
     check(work);
     check(source);
+    const missing = missingPlatformPackages(lock, work, platform, installed);
+    if (missing.length) throw new Error("Missing platform packages: " + missing.join(", "));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

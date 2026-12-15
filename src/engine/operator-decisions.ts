@@ -47,7 +47,7 @@ export async function waitForOperatorDecisions<P extends Plan>(stage: Pick<Stage
   status: (state: string, extra: object, checkpoint: string) => Promise<string>, seedDirectory?: string,
   contract?: Awaited<ReturnType<typeof readNfrContract>>, assumedInputs: readonly string[] = [], allowModuleScope = false) {
   let review = { ...plan.decisionReview,
-    scopeInventory: allowModuleScope && !assumedInputs.length ? plan.decisionReview.scopeInventory : undefined };
+    scopeInventory: allowModuleScope ? plan.decisionReview.scopeInventory : undefined };
   for (let round = 0; ; round++) {
     const fromContract = round === 0 && contract?.decisions;
     if (!fromContract) {
@@ -73,12 +73,12 @@ export async function waitForOperatorDecisions<P extends Plan>(stage: Pick<Stage
         Object.values(result.metrics.gates).every(gate => gate === "passed");
       const projected = scope && eligible && review.scopeInventory ?
         projectLegacyModule(scope, plan, inventory, baseline?.schema ?? plan.schema, baseline?.expectedSeed,
-          files, new Set(locked.decisions.exclusions.map(item => item.path))) : undefined;
+          files, new Set(locked.decisions.exclusions.map(item => item.path)), assumedInputs.includes("database-access")) : undefined;
       if (scope && eligible && (!projected || !plan.replay)) result.metrics.missingInputs.push("reviewed-module-scope");
       const complete = eligible && !result.metrics.missingInputs.length;
       const reconciled = baseline?.schema && "baseline" in baseline.schema ? baseline.schema : undefined;
       const traceability = complete ?
-        await recordLegacyTraceability(runDir, plan.entryPoints.sourceCommit, projected?.inventory ?? inventory, locked.decisions.exclusions, true) : undefined;
+        await recordLegacyTraceability(runDir, plan.entryPoints.sourceCommit, projected?.inventory ?? inventory, locked.decisions.exclusions, true, inventory) : undefined;
       const fullReplay = plan.replay;
       const scoped = complete && projected && fullReplay ? await (async () => {
         const { inventory: scopedInventory, receipt, ...effective } = projected;

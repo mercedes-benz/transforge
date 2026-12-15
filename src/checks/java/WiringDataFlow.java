@@ -7,7 +7,8 @@ import java.util.*;
 
 class WiringDataFlow {
     private static final Set<String> REPOSITORIES = Set.of("org.springframework.data.jpa.repository.JpaRepository",
-        "org.springframework.data.repository.CrudRepository", "org.springframework.data.repository.ListCrudRepository");
+        "org.springframework.data.repository.CrudRepository", "org.springframework.data.repository.ListCrudRepository",
+        "org.springframework.data.repository.PagingAndSortingRepository", "org.springframework.data.repository.Repository");
     private static final Set<String> JDBC = Set.of("org.springframework.jdbc.core.JdbcTemplate",
         "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate");
     private static final Set<String> JDBC_METHODS = Set.of("query", "queryForList", "queryForMap", "queryForObject", "queryForRowSet",
@@ -27,7 +28,9 @@ class WiringDataFlow {
     private record Edge(String type, String name, int arity) {}
 
     boolean provesReturnedData(Wiring.Definition owner, MethodTree method) {
-        return serviceReachesData(returnedCall(owner, method, true), new HashSet<>());
+        Edge direct = returnedCall(owner, method, true);
+        return serviceReachesData(direct, new HashSet<>()) || reachesData(direct, new HashSet<>()) ||
+            returnsDataViaLocals(owner, method, new HashSet<>());
     }
 
     private Edge returnedCall(Wiring.Definition owner, MethodTree method, boolean responseWrapper) {
@@ -81,7 +84,42 @@ class WiringDataFlow {
         if (methods.size() != 1) return false;
         MethodTree method = methods.get(0);
         Edge called = returnedCall(service, method, false);
-        return called == null ? returnsPopulatedForm(service, method, null) : reachesData(called, seen);
+        return called != null ? reachesData(called, seen) :
+            returnsPopulatedForm(service, method, null) || returnsDataViaLocals(service, method, seen);
+    }
+
+    private boolean returnsDataViaLocals(Wiring.Definition service, MethodTree method, Set<Edge> seen) {
+        if (method.getBody() == null || method.getBody().getStatements().size() <= 1 || method.getReturnType() == null ||
+            method.getReturnType().toString().equals("void") ||
+            method.getParameters().stream().anyMatch(p -> p.getType().toString().equals(method.getReturnType().toString()))) return false;
+        Set<String> locals = new HashSet<>(), data = new HashSet<>();
+        var checker = new TreeScanner<Boolean, Void>() {
+            @Override public Boolean reduce(Boolean r1, Boolean r2) { return Boolean.TRUE.equals(r1) || Boolean.TRUE.equals(r2); }
+            @Override public Boolean visitIdentifier(IdentifierTree id, Void u) { return data.contains(id.getName().toString()); }
+            @Override public Boolean visitMethodInvocation(MethodInvocationTree inv, Void u) {
+                Edge e = call(service, method, inv, locals);
+                return (e != null && reachesData(e, new HashSet<>(seen))) || Boolean.TRUE.equals(super.visitMethodInvocation(inv, u));
+            }
+        };
+        for (StatementTree stmt : method.getBody().getStatements()) {
+            if (stmt instanceof ReturnTree ret) return Boolean.TRUE.equals(checker.scan(ret.getExpression(), null));
+            new TreeScanner<Void, Void>() {
+                @Override public Void visitVariable(VariableTree v, Void u) {
+                    if (Boolean.TRUE.equals(checker.scan(v.getInitializer(), null))) data.add(v.getName().toString());
+                    locals.add(v.getName().toString()); return super.visitVariable(v, u);
+                }
+                @Override public Void visitEnhancedForLoop(EnhancedForLoopTree loop, Void u) {
+                    String item = loop.getVariable().getName().toString(); locals.add(item);
+                    if (Boolean.TRUE.equals(checker.scan(loop.getExpression(), null))) data.add(item); return super.visitEnhancedForLoop(loop, u);
+                }
+                @Override public Void visitMethodInvocation(MethodInvocationTree inv, Void u) {
+                    if (inv.getMethodSelect() instanceof MemberSelectTree m && m.getExpression() instanceof IdentifierTree recv &&
+                        locals.contains(recv.getName().toString()) && inv.getArguments().stream().anyMatch(a -> Boolean.TRUE.equals(checker.scan(a, null)))) data.add(recv.getName().toString());
+                    return super.visitMethodInvocation(inv, u);
+                }
+            }.scan(stmt, null);
+        }
+        return false;
     }
 
     private boolean reachesData(Edge called, Set<Edge> seen) {
@@ -92,8 +130,9 @@ class WiringDataFlow {
         if (repository.tree().getKind() == Tree.Kind.INTERFACE &&
             repository.tree().getImplementsClause().stream().map(repository::resolve).anyMatch(name -> REPOSITORIES.contains(name) && !definitions.containsKey(name))) {
             if (repository.methods().stream().anyMatch(method -> method.getName().contentEquals(called.name()) && method.getBody() != null)) return false;
-            return CRUD_METHODS.contains(called.name()) || repository.methods().stream().anyMatch(method -> method.getName().contentEquals(called.name()) &&
-                method.getParameters().size() == called.arity() && repository.annotated(method.getModifiers(), "org.springframework.data.jpa.repository.Query"));
+            return CRUD_METHODS.contains(called.name()) || called.name().matches("(?:find|read|get|query|count|exists).*By[A-Z].*") ||
+                repository.methods().stream().anyMatch(method -> method.getName().contentEquals(called.name()) &&
+                    method.getParameters().size() == called.arity() && repository.annotated(method.getModifiers(), "org.springframework.data.jpa.repository.Query"));
         }
         return serviceReachesData(called, seen);
     }
@@ -187,27 +226,15 @@ class WiringDataFlow {
                 }
                 populated.remove(field(target));
             }
-
             @Override public Void visitAssignment(AssignmentTree assignment, Void unused) {
-                forget(assignment.getVariable());
-                return super.visitAssignment(assignment, unused);
+                forget(assignment.getVariable()); return super.visitAssignment(assignment, unused);
             }
-
             @Override public Void visitCompoundAssignment(CompoundAssignmentTree assignment, Void unused) {
-                forget(assignment.getVariable());
-                return super.visitCompoundAssignment(assignment, unused);
+                forget(assignment.getVariable()); return super.visitCompoundAssignment(assignment, unused);
             }
-
-            @Override public Void visitReturn(ReturnTree result, Void unused) {
-                innerReturn = true;
-                return null;
-            }
-
+            @Override public Void visitReturn(ReturnTree result, Void unused) { innerReturn = true; return null; }
             @Override public Void visitLambdaExpression(LambdaExpressionTree lambda, Void unused) {
-                boolean oldReturn = innerReturn;
-                scan(lambda.getBody(), unused);
-                innerReturn = oldReturn;
-                return null;
+                boolean oldReturn = innerReturn; scan(lambda.getBody(), unused); innerReturn = oldReturn; return null;
             }
 
             @Override public Void visitUnary(UnaryTree unary, Void unused) {

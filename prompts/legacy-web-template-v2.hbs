@@ -1,0 +1,5 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--~}}
+Start web/package.json and web/package-lock.json from the reviewed manifests in /work/input/contract/npm-template/ (same dependency versions; change only the package name and scripts). Build with `vite build` into web/dist with `base: "./"` in web/vite.config.ts and the @vitejs/plugin-react plugin, add the script "build": "vite build", and keep API calls relative with fetch("api/...").

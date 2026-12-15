@@ -7,12 +7,13 @@ import { renderPromptV2 } from "../agents/assets.ts";
 import { git, writeJson } from "./fsutil.ts";
 import { remainingWavePatches } from "./generation-budget.ts";
 import { legacyPromptFragment } from "./legacy-prompt-fragments.ts";
+import { mountLegacyRepairEvidence } from "./legacy-repair-prompt.ts";
 import { fileScopedRepair, type WaveProofRepair } from "./legacy-wave-repair.ts";
 import { retainVerifiedTakeoverCheckpoint, takeoverStep } from "./takeover-step.ts";
 import type { DraftContext } from "./legacy-draft-context.ts";
 
 export async function runWave(c: DraftContext, index: number) {
-  const { stage, runDir, target, ledger, loop, revision, retain, announceGate, mountRevision, revisionInstructions, npmInstructions, mount, repairInstructions, turn, increasedAllowance, recordedPlan, completedUnits } = c;
+  const { stage, runDir, target, ledger, loop, plan, slices, revision, retain, announceGate, mountRevision, revisionInstructions, npmInstructions, mount, repairInstructions, turn, increasedAllowance, recordedPlan, completedUnits } = c;
   const checkpoint = c.checkpoint!;
   const throughSlice = index + 1;
   let lastRound = loop.maxConvertIterations - 1;
@@ -50,6 +51,7 @@ export async function runWave(c: DraftContext, index: number) {
       const input = await mkdtemp(path.join(runDir, `${label}-`));
       await mkdir(path.join(input, "contract"));
       await mkdir(path.join(input, "legacy"));
+      await mountLegacyRepairEvidence(input, path.join(runDir, "source"), plan, slices.slice(0, throughSlice)).catch(() => {});
       await mountRevision(input);
       await mount(input);
       const writable = await fileScopedRepair(path.join(ledger, "waves"), throughSlice, round, repair);
@@ -58,7 +60,7 @@ export async function runWave(c: DraftContext, index: number) {
         failures: detail, rules: await legacyPromptFragment("legacy-wave-repair-rules-v2", stage.assets, repair.family), cachedDependencies: "",
       }, stage.assets);
       return turn(label + (writable ? "-file-scoped" : ""), patchPrompt + revisionInstructions + npmInstructions + (writable ? "" : await repairInstructions()),
-      "secondary", input, undefined, new Set([...writable ?? [], ...repair.implicated]), true, !!repair.family, writable, recovered);
+      "secondary", input, undefined, new Set([...writable ?? [], ...repair.implicated]), true, true, writable, recovered);
     });
   }
 }

@@ -1,0 +1,48 @@
+# Maps Spring MVC and Thymeleaf build dependencies, named group.artifact, to Spring Boot, React and PostgreSQL replacements.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+- match: { kind: package, prefix: org.springframework.boot }
+  disposition: { mode: keep }
+  reason: Keep the Spring Boot starters used by the REST backend.
+- match: { kind: package, prefix: org.springframework }
+  disposition: { mode: keep }
+  reason: Retain Spring Framework modules used by the REST backend.
+- match: { kind: package, prefix: org.thymeleaf }
+  disposition: { mode: replace-with, replacement: react }
+  reason: Render the Thymeleaf templates as React components fed by the REST API.
+- match: { kind: package, prefix: nz.net.ultraq }
+  disposition: { mode: replace-with, replacement: react }
+  reason: Replace Thymeleaf layout dialects with React layout components.
+- match: { kind: package, prefix: org.webjars }
+  disposition: { mode: drop }
+  reason: Ship the legacy compiled CSS and assets captured by the layout context instead of adding npm UI packages.
+- match: { kind: package, prefix: com.h2database }
+  disposition: { mode: replace-with, replacement: postgresql }
+  reason: Run the target on PostgreSQL with Flyway migrations instead of the embedded H2 database.
+- match: { kind: package, prefix: com.mysql }
+  disposition: { mode: replace-with, replacement: postgresql }
+  reason: Move the MySQL schema to PostgreSQL and use the PostgreSQL JDBC driver.
+- match: { kind: package, prefix: mysql }
+  disposition: { mode: replace-with, replacement: postgresql }
+  reason: Move the MySQL schema to PostgreSQL and use the PostgreSQL JDBC driver.
+- match: { kind: package, prefix: org.postgresql }
+  disposition: { mode: keep }
+  reason: Keep the PostgreSQL JDBC driver.
+- match: { kind: package, prefix: org.hibernate }
+  disposition: { mode: replace-with, replacement: spring-boot-starter-data-jpa }
+  reason: Use Hibernate managed by the Spring Boot JPA starter.
+- match: { kind: package, prefix: jakarta }
+  disposition: { mode: keep }
+  reason: Retain Jakarta APIs used for persistence, validation and servlets.
+- match: { kind: package, prefix: javax.cache }
+  disposition: { mode: drop }
+  reason: Drop the JCache API unless an architecture requirement needs response caching.
+- match: { kind: package, prefix: com.github }
+  disposition: { mode: drop }
+  reason: Drop in-process caches such as Caffeine unless an architecture requirement needs them.
+- match: { kind: package, prefix: io.spring }
+  disposition: { mode: drop }
+  reason: Build-time policy plugins do not belong in the target application.
+- match: { kind: package, prefix: com.puppycrawl }
+  disposition: { mode: drop }
+  reason: Build-time style checkers do not belong in the target application.

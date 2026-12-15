@@ -8,7 +8,7 @@ IFS=$'\n\t'
 repo=$1
 revision=$(git -C "$repo" rev-parse --verify --end-of-options "$2^{commit}")
 patterns=(
-  LICENSE.md LICENSES/LicenseRef-MB-ISL-1.0.txt .publicignore
+  LICENSE.md .publicignore
   .devin-handoff.md 'ops/**' 'docs/HANDOFF-*.md' docs/IMAGE-SCANS.md
   docs/ui/tf3-extraction-spec.md docs/ui/tf3-live-ux-audit-plan.md
   'docs/parity-reports/ar[l]*' 'projects/ar[l]*'

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: EPL-2.0
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { inspectDraft, sliceWorkspaceFiles } from "./legacy-slice-workspace.ts";
+import { inspectDraft, sliceWorkspaceFiles, staticWebAsset } from "./legacy-slice-workspace.ts";
 import { sliceDependencies, type LegacySlice, type SlicePlan } from "./legacy-slices.ts";
 
 export function upstream(start: string, graph: ReadonlyMap<string, readonly string[]>) {
@@ -73,7 +73,7 @@ export async function validateParallelOutputs(target: string, drafts: readonly {
       claims.add(file);
       changed.push(file);
     }
-    if (!allowEmpty && !changed.some(file => sources.has(file))) throw new Error("A parallel slice did not generate or modify any source files.");
+    if (!allowEmpty && !changed.some(file => sources.has(file) || staticWebAsset.test(file))) throw new Error("A parallel slice did not generate or modify any source files.");
     outputs.push(changed);
   }
   return outputs;

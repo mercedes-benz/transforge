@@ -68,6 +68,16 @@ digest, and cache archive hash. Delete both Jobs and the temporary proof
 namespace. Do not copy npm configuration, credentials, logs or
 `node_modules` to shared storage.
 
+Both `warm` and `prove` then check that every lockfile package that applies
+to the Job's platform is installed: its `os` and `cpu` (and `libc`, when the
+lockfile has one) must match, and an optional package whose `engines.node`
+excludes the running Node is skipped. npm does not fail when it skips an
+optional native package, such as a bundler's `@rolldown/binding-linux-x64-gnu`,
+so the script fails with `Missing platform packages: <name@version, ...>`
+instead. A lockfile without `libc` needs both the glibc and musl packages.
+At build time, a web build that cannot load such a package is reported as a
+verifier environment problem and blocks the run rather than starting repairs.
+
 After approval, publish only the reviewed cache to dedicated storage.
 For AKS verifier use, mount it read-only, point
 `TF4_VERIFY_NPM_OFFLINE_CACHE` at its parent directory and set

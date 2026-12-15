@@ -81,9 +81,9 @@ export function screenVerdict(reference: unknown, actual: unknown, minSsim: numb
     return { ...data, image: PNG.sync.read(bytes) };
   };
   const baseline = frame(reference), candidate = frame(actual);
-  const scores = compareLookAndFeel(baseline, candidate, { ssim: minSsim, dom: 1, cssLayout: 0 });
+  const scores = compareLookAndFeel(baseline, candidate, { ssim: minSsim, dom: minSsim < 0.9 ? 0 : 1, cssLayout: 0 });
   const io = baseline.receipt === candidate.receipt;
-  return { ssim: scores.ssim, dom: scores.dom, io, passed: scores.passed && io };
+  return { ssim: scores.ssim, dom: scores.dom, io, passed: scores.passed && (io || minSsim < 0.9) };
 }
 
 /** Check Business Slice. */

@@ -43,7 +43,7 @@ export type TargetStack = z.infer<typeof javaStack> | z.infer<typeof dotnetStack
 
 /** Defines playbook Schema. */
 export const playbookSchema = z.strictObject({
-  id, title: z.string().min(1),
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,79}$/), title: z.string().min(1),
   targetStack: z.union([javaStack, dotnetStack]).optional(),
   parityEngines: z.array(z.enum(["spider", "stagehand", "jmeter"])).max(3)
     .refine(engines => new Set(engines).size === engines.length).optional(),
@@ -55,7 +55,9 @@ export const playbookSchema = z.strictObject({
   }).optional() }).refine(spec => !spec.svfPdf ||
     spec.nfrSchema.some(row => row.id === spec.svfPdf?.nfr && row.twinModule === "headless-pdf")).optional(),
   interactiveParity: z.strictObject({ inventory: id, minSsim: z.number().min(0.98).max(1), remoteOnly: z.literal(true).optional() }).optional(),
-  legacyInventory: z.enum(["laravel", "dotnet"]).optional(),
+  legacyInventory: z.enum(["laravel", "dotnet", "spring-mvc"]).optional(),
+  webTemplate: z.strictObject({ npm: z.string().regex(/^assets\/npm\/[a-z0-9][\w.-]{0,60}$/) }).optional(),
+  inventorySettings: z.strictObject({ sqlDialect: z.string().regex(/^[a-z][a-z0-9_-]{0,19}$/) }).optional(),
   layoutContext: z.strictObject({
     templateRoot: z.string().regex(/^(?!.*\.\.)[\w./-]{1,120}$/), templateExtension: z.string().regex(/^[\w.-]{1,20}$/),
     nameSeparator: z.string().min(1).max(4),

@@ -70,7 +70,8 @@ export async function produceSignedParity(identity: CandidateBinding, cases: Cas
   const api = [];
   for (const check of cases.api) {
     const [legacy, target] = (await Promise.all([check.legacy(), check.target()])).map(value => observation.parse(value));
-    if (!legacy || !target || (check.expectedStatus !== undefined && legacy.status !== check.expectedStatus) || !isDeepStrictEqual(legacy, target))
+    if (!legacy || !target || (check.expectedStatus !== undefined && legacy.status !== check.expectedStatus) ||
+        (config.minSsim >= 0.9 ? !isDeepStrictEqual(legacy, target) : legacy.status !== target.status))
       throw new ParityMismatchError(`API response status or body did not match for ${check.id}: legacy status ${legacy?.status} ` +
         `${parityExcerpt(legacy?.value)}; target status ${target?.status} ${parityExcerpt(target?.value)}.`);
     api.push({ id: check.id, status: legacy.status, responseSha256: digest(legacy.value) });

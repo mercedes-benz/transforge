@@ -18,7 +18,7 @@ import { checkNpmLockfile, npmErrorDiagnostics } from "./npm-lockfile.ts";
 import { npmCacheCatalog, npmOfflineMiss } from "./npm-cache.ts";
 import { aksVerifier, candidateRepository, publishVerifierImage } from "./verify-registry.ts";
 import { webAssetCheck } from "./verify-web-assets.ts";
-import { buildDiagnostics, compilerDiagnostics, dotnetBuildDiagnostics, type BuildDiagnostic } from "./build-diagnostics.ts";
+import { buildDiagnostics, compilerDiagnostics, dotnetBuildDiagnostics, nativeModuleMiss, type BuildDiagnostic } from "./build-diagnostics.ts";
 import { backendLayout, type BackendTarget } from "../playbook/target-stack.ts";
 import { dotnetBuilderScript, dotnetBuildStages, dotnetPackagerScript, nugetConfig, offlineNugetMessage, offlineNugetMiss } from "./verify-dotnet-builder.ts";
 
@@ -39,7 +39,7 @@ const runId = z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/);
 /** Describes enterprise Build. */
 export type EnterpriseBuild =
   | { passed: true; dependencies: string[]; failures: [] }
-  | { passed: false; failures: string[]; diagnostics?: BuildDiagnostic[]; compilation?: BuildDiagnostic[] };
+  | { passed: false; failures: string[]; diagnostics?: BuildDiagnostic[]; compilation?: BuildDiagnostic[]; blocked?: string };
 type CandidateBuild = (Extract<EnterpriseBuild, { passed: true }> & { image: string; imageDigest: string; cache?: CacheReceipt }) |
   Extract<EnterpriseBuild, { passed: false }>;
 
@@ -227,6 +227,8 @@ export async function buildVerifierImage(input: { candidateSha: string; targetDi
       const maven = Boolean(stage?.startsWith("Maven"));
       const log = stage && await cluster.exec(build, ["tail", "-c", "65536", "/work/build.log"]).catch(() => undefined);
       const diagnostics = log ? [...buildDiagnostics(log.toString(), maven), ...dotnet ? dotnetBuildDiagnostics(log.toString()) : []] : [];
+      const nativeMiss = stage === "npm build" && log ? nativeModuleMiss(log.toString()) : undefined;
+      if (nativeMiss) return { passed: false, failures: [...failures, nativeMiss], blocked: nativeMiss };
       const compilation = log && stage ? compilerDiagnostics(log.toString(), stage) : [];
       if (dotnet && nugetCache && stage === "NuGet restore" && log) {
         const missed = offlineNugetMiss(log.toString());

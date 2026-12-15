@@ -12,6 +12,7 @@ export const site: ReadonlyMap<string, readonly [filename: string, contentType: 
   ["/operator.mjs", ["operator.mjs", "text/javascript; charset=utf-8"]],
   ["/onboarding.mjs", ["onboarding.mjs", "text/javascript; charset=utf-8"]],
   ["/playbook-revision.mjs", ["playbook-revision.mjs", "text/javascript; charset=utf-8"]],
+  ["/parity-threshold.mjs", ["parity-threshold.mjs", "text/javascript; charset=utf-8"]],
   ["/readiness.mjs", ["readiness.mjs", "text/javascript; charset=utf-8"]],
   ["/legacy-decisions.mjs", ["legacy-decisions.mjs", "text/javascript; charset=utf-8"]],
   ["/decision-groups.mjs", ["decision-groups.mjs", "text/javascript; charset=utf-8"]],

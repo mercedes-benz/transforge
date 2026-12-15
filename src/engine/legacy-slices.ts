@@ -126,6 +126,8 @@ export async function legacySlices(runDir: string, plan: SlicePlan, rules: Locke
   const entries = new Map([...plan.entryPoints.actions, ...plan.entryPoints.screens].map(entry => [entry.unit, entry]));
   const common = { rules, architecture, entryPointSha256: plan.entryPoints.sha256,
     schemaSha256: plan.schema?.sha256, traceabilitySha256: plan.traceability?.sha256 };
+  const promptBytes = Buffer.byteLength(prompt);
+  const commonBytes = Buffer.byteLength(JSON.stringify(common));
   const tables = indexed(plan.schema?.tables ?? [], item => [item.name.toUpperCase()]);
   const sql = indexed(plan.schema?.sql ?? [], item => [citationKey(item)]);
   const obligations = indexed(plan.traceability?.obligations ?? [], item =>
@@ -136,7 +138,7 @@ export async function legacySlices(runDir: string, plan: SlicePlan, rules: Locke
   const reserve = Math.ceil(budget * 0.2);
   const payload = (work: Packet[]) => ({ ...common, work });
   const estimate = (work: Packet[]) => Math.ceil(1.65 *
-    (reserve + Buffer.byteLength(prompt) + 2 * Buffer.byteLength(JSON.stringify(payload(work)))));
+    (reserve + promptBytes + 2 * (commonBytes + 8 + Buffer.byteLength(JSON.stringify(work)))));
   const slices: { id: string; estimatedRawTokens: number; input: ReturnType<typeof payload> }[] = [];
   let pending: Packet[] = [];
   function flush() {
@@ -146,11 +148,17 @@ export async function legacySlices(runDir: string, plan: SlicePlan, rules: Locke
       estimatedRawTokens: estimate(pending), input });
     pending = [];
   }
-  for (const { unit, index, anchor } of graphOrder(plan)) {
+  const ordered = graphOrder(plan);
+  const cache = { excerpts: new Map<string, string[]>() };
+  const contexts = new Map<string, Awaited<ReturnType<typeof draftContext>>>();
+  for (let i = 0; i < ordered.length; i += 32)
+    await Promise.all(ordered.slice(i, i + 32).map(async ({ unit, index }) =>
+      contexts.set(unit.id, await draftContext(runDir, index + 1, unit.id, cache))));
+  for (const { unit, anchor } of ordered) {
     const node = nodes.get(unit.id);
     if (!node) throw new Error("Missing inventory node for enterprise slice.");
     const own = new Set(node.citations.map(citationKey));
-    const context = (await draftContext(runDir, index + 1, unit.id)).flat().filter(citation => own.delete(citationKey(citation)));
+    const context = (contexts.get(unit.id) ?? []).flat().filter(citation => own.delete(citationKey(citation)));
     if (own.size || !context.length) throw new Error("Enterprise slice does not cover all of its frozen inventory citations.");
     const entry = entries.get(unit.id);
     const screen = entry && "requiredApi" in entry ? entry : undefined;

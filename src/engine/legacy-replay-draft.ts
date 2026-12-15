@@ -8,6 +8,7 @@ import { readLegacyText } from "../checks/legacy-sql.ts";
 import { laravelView } from "../../modules/legacy-inventory/laravel-source.ts";
 import { screenPath } from "../project/parity-schema.ts";
 import { jspCandidates } from "./legacy-replay-hints.ts";
+import { isThymeleafTemplate, thymeleafHints } from "./legacy-thymeleaf-hints.ts";
 import type { LegacyEntryPoints } from "./legacy-entry-points.ts";
 import { discoveryPath } from "./legacy-replay-allowlist.ts";
 
@@ -79,21 +80,28 @@ export async function legacyReplayDraft(root: string, inventory: LegacyInventory
     return prefix === undefined ? [] : [prefix];
   })));
   const normalized = (path: string) => path.split("?")[0]!.replace(/\/$/, "");
-  const exactActions = new Map(paths.map(path => [path, entry.actions.filter((item, index) => {
-    const http = inventory.httpRoutes?.[item.unit];
-    if (http) return http.method === "GET" && normalized(path) === normalized(http.path);
-    return routes[index] && match(path, routes[index]!) !== undefined;
-  }).map(item => item.unit)]));
-  const razor = inventory.projects !== undefined;
+  const templateMatches = (template: string, path: string) => {
+    const wanted = normalized(path).split("/"), parts = normalized(template).split("/");
+    return wanted.length === parts.length && parts.every((part, at) => /^\{[A-Za-z_]\w*\}$/.test(part) ? wanted[at] !== "" : part === wanted[at]);
+  };
+  const exactActions = new Map(paths.map(path => {
+    const gets = entry.actions.filter(item => inventory.httpRoutes?.[item.unit]?.method === "GET");
+    const literal = gets.filter(item => normalized(path) === normalized(inventory.httpRoutes![item.unit]!.path));
+    return [path, entry.actions.filter((item, index) => {
+      if (!inventory.httpRoutes?.[item.unit]) return routes[index] && match(path, routes[index]!) !== undefined;
+      return (literal.length ? literal : gets.filter(get => templateMatches(inventory.httpRoutes![get.unit]!.path, path))).includes(item);
+    }).map(item => item.unit)];
+  }));
+  const razor = inventory.projects !== undefined, thymeleaf = inventory.templateEngine === "thymeleaf";
   const fileNames = (inventory.httpRoutes ? bladeFiles : inventory.files)
-    .filter(file => file.read && (inventory.httpRoutes ? razor ? /\.cshtml$/i.test(file.path) : laravelView(file.path) : /\.jspx?$/i.test(file.path))).map(file => file.path);
+    .filter(file => file.read && (inventory.httpRoutes ? thymeleaf ? isThymeleafTemplate(file.path) : razor ? /\.cshtml$/i.test(file.path) : laravelView(file.path) : /\.jspx?$/i.test(file.path))).map(file => file.path);
   const jsp = new Map<string, ReturnType<typeof jspCandidates>>();
   const blade = new Map<string, ReturnType<typeof bladeHints>>();
   const unread: string[] = [];
   for (const file of [...new Set(fileNames)].sort()) {
     try {
       const content = await readLegacyText(root, file);
-      if (inventory.httpRoutes) blade.set(file, razor ? razorHints(file, content) : bladeHints(file, content));
+      if (inventory.httpRoutes) blade.set(file, thymeleaf ? thymeleafHints(file, content) : razor ? razorHints(file, content) : bladeHints(file, content));
       else jsp.set(file, jspCandidates(content));
     }
     catch { unread.push(file); }

@@ -15,7 +15,7 @@ export type InventoryKind = typeof inventoryKinds[number];
 type Citation = { path: string; line: number };
 type Item = { id: string; kind: InventoryKind; name: string; citations: Citation[] };
 type Link = { from: string; to: string; label: string };
-export type InventoryOptions = { errorCode: RegExp; fileExchangePaths?: RegExp; adapter?: "laravel" | "dotnet";
+export type InventoryOptions = { errorCode: RegExp; fileExchangePaths?: RegExp; adapter?: "laravel" | "dotnet" | "spring-mvc"; sqlDialect?: string;
   submodules?: { path: string; initialized: boolean }[] };
 export type { InventoryDiagnostic } from "./dotnet-diagnostics.ts";
 export type { UiFramework } from "./dotnet-razor.ts";
@@ -279,6 +279,6 @@ export function extractLegacyInventory(sources: readonly Source[], options: Inve
     encodings, files, libraries, screenClasses, errorClasses };
 }
 /** Describes the extracted items, links, and source coverage. */
-export type LegacyInventory = ReturnType<typeof extractLegacyInventory> & { httpRoutes?: Record<string, { method: string; path: string }>;
+export type LegacyInventory = ReturnType<typeof extractLegacyInventory> & { templateEngine?: "thymeleaf"; httpRoutes?: Record<string, { method: string; path: string }>;
   diagnostics?: InventoryDiagnostic[]; uiFrameworks?: { id: string; frameworks: UiFramework[] }[];
   projects?: { path: string; targetFramework?: string; outputType?: string }[] };

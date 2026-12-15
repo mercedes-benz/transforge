@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { extractLegacyInventory, type InventoryOptions, type LegacyInventory, type Source } from "./index.ts";
 import { extractDotnetInventory } from "./dotnet-inventory.ts";
 import { extractLaravelInventory } from "./laravel-inventory.ts";
+import { extractSpringMvcInventory } from "./spring-mvc-inventory.ts";
 
 /** Reads and inventories supported files tracked in a legacy checkout. */
 export async function readLegacyInventory(root: string, options: InventoryOptions): Promise<LegacyInventory> {
@@ -19,6 +20,7 @@ export async function readLegacyInventory(root: string, options: InventoryOption
   for (const file of files) {
     const supported = options.adapter === "dotnet" ? /(?:\.(?:cs|cshtml|csproj|sln|svc|asax|config|xml|resx)|(?:^|\/)\.gitmodules)$/i.test(file) || exchange?.test(file) :
       options.adapter === "laravel" ? /(?:\.php|(?:^|\/)composer\.json)$/i.test(file) :
+      options.adapter === "spring-mvc" ? /(?:\.(?:java|html|properties|sql)|(?:^|\/)(?:pom\.xml|build\.gradle(?:\.kts)?))$/i.test(file) :
       /\.(?:java|jsp|jspx|xml|properties|props|cron|sh|bat|cmd)$/i.test(file) || /(?:^|\/)crontab$/i.test(file) || exchange?.test(file);
     if (!supported) continue;
     const local = path.resolve(checkout, file);
@@ -34,6 +36,7 @@ export async function readLegacyInventory(root: string, options: InventoryOption
     }
   }
   if (options.adapter === "dotnet") return extractDotnetInventory(sources, files, { ...options, submodules: await submodules(checkout, sources) });
+  if (options.adapter === "spring-mvc") return extractSpringMvcInventory(sources, files, { sqlDialect: options.sqlDialect });
   return options.adapter === "laravel" ? extractLaravelInventory(sources, files) : extractLegacyInventory(sources, options, files);
 }
 

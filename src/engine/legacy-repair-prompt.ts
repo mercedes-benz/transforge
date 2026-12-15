@@ -11,7 +11,7 @@ import type { LegacySlice, SlicePlan } from "./legacy-slices.ts";
 export async function mountLegacyRepairEvidence(input: string, source: string, plan: SlicePlan,
   slices: readonly LegacySlice[]) {
   const contract = path.join(input, "contract");
-  await mkdir(path.join(input, "legacy"));
+  await mkdir(path.join(input, "legacy"), { recursive: true });
   await writeJson(path.join(contract, "repair.json"), {
     entryPoints: plan.entryPoints, schema: plan.schema, fossMapping: plan.decisions?.fossMapping,
     packets: slices.map(({ input: { work } }, i) => ({

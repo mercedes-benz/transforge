@@ -14,6 +14,8 @@ const roots = ["backend", "web"];
 const javaRoot = "backend/src/main/java/";
 const csharpRoot = "backend/src/";
 const ignored = new Set([".git", "node_modules", "target", "dist", "bin", "obj"]);
+/** Defines static web asset: binary files a generated web slice may legitimately contribute. */
+export const staticWebAsset = /^web\/(?:public|src)\/(?:[^/]+\/)*[^/]+\.(?:png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|eot|otf)$/i;
 /** Defines source File. */
 export const sourceFile = /^(?:backend|web)\/src\/.*\.(?:java|cs|sql|[cm]?[jt]sx?|css|html)$/i;
 const shared = /^(?:backend\/(?:pom\.xml|Backend\.csproj|packages\.lock\.json|appsettings[^/]*\.json|src\/Program\.cs|src\/main\/(?:resources\/application[^/]*\.(?:ya?ml|properties)|java\/(?:[^/]+\/)*(?:[^/]*Application|[^/]*Config)\.java))|web\/(?:package(?:-lock)?\.json|index\.html|(?:tsconfig|vite\.config)[^/]*|src\/(?:main|App)\.[jt]sx?))$/;
@@ -107,7 +109,7 @@ export async function sparseSliceWorkspace(target: string, draft: string, relate
     const build = paths.filter(file => affectedRoots.has(file.split("/", 1)[0]) && shared.test(file));
     const queued = new Set(related);
     async function dependencies(file: string, queue: string[]) {
-      const dependencies = patch === "compile-only" && file.startsWith("web/") ?
+      const dependencies = (patch === "compile-only" || patch === true) && file.startsWith("web/") ?
         await webDependencies(target, file, tracked) : file.endsWith(".cs") ? await csharpDependencies(target, file, tracked) :
           await javaDependencies(target, file, tracked);
       for (const dependency of dependencies) {

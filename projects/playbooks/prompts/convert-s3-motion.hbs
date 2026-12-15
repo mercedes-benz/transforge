@@ -1,5 +1,0 @@
-{{!--
-SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
-SPDX-License-Identifier: EPL-2.0
---}}
-Extend only the landed player, keeping the tested entry and packed renderer. Implement the source turn, walk, run, crouch and jumps from the salvaged sequences, collision and floor facts. Use the signed ADDCHARX deltas and original cycle boundaries. Map Shift to the original action button: fresh Shift+forward starts a careful step, unmodified forward starts a run. Never force a step before a run. Keep keyboard and manual paths equivalent. Do not add room cuts, guards, objects or audio. Match the emulator trace: standing frame 15 at (77,118) facing right, action-forward takes one 11-unit careful step; plain forward takes 36 in 14 ticks, then 23 in eight while stepping off the ledge.

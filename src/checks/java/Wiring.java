@@ -66,7 +66,8 @@ class Wiring {
 
     void add(CompilationUnitTree unit, int file) {
         String pkg = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
-        if (pkg.startsWith("org.springframework.")) unsupported = true;
+        if (pkg.startsWith("org.springframework.") && !pkg.equals("org.springframework.samples") &&
+            !pkg.startsWith("org.springframework.samples.")) unsupported = true;
         Map<String, String> imports = new HashMap<>();
         for (ImportTree item : unit.getImports()) {
             String full = item.getQualifiedIdentifier().toString();

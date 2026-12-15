@@ -179,7 +179,7 @@ export async function recordLegacyGateVerdict(runDir: string, contract: LegacyEn
           const pkg = fqcn.slice(0, Math.max(0, fqcn.length - cls.length - 1));
           const method = methodPart.split("/")[0]!;
           diagnostics.push({ file: entryHandler(action).file,
-            message: `${detail} No extra auth predicate or legacy source is required. Edit ${entryHandler(action).file} (package ${pkg}) to declare: (1) @RestController public class ${cls} with final field 'private final ${cls}Service service;' and single-statement method '@GetMapping("${action.api.route}") public Object ${method}(@org.springframework.web.bind.annotation.RequestParam(required = false) String view) { return this.service.load(view); }' (do NOT add any other @GetMapping/@RequestMapping methods or @Controller classes); (2) package-private '@org.springframework.stereotype.Service class ${cls}Service' with 'private final org.springframework.jdbc.core.JdbcTemplate jdbc;' and single-statement method 'Object load(String view)' that reads, with JdbcTemplate and parameterized SQL, the persisted rows of the migrated tables this endpoint's frozen contract reads, and returns them in the shape of the response interface in /work/input/candidate/${action.api.file}; never return hard-coded, sample, or empty placeholder data; (3) package-private '@org.springframework.stereotype.Component class ${cls}Filter implements jakarta.servlet.Filter' that intercepts '/actuator/health', '/actuator/health/readiness', and '/actuator/health/liveness' (executes 'this.jdbc.queryForObject("SELECT 1", Integer.class);' and writes HTTP 200 application/json '{"status":"UP"}') and forwards any GET request where '!path.equals("/") && !path.startsWith("/api/") && !path.startsWith("/actuator/") && !path.contains(".")' via 'req.getRequestDispatcher("/index.html").forward(req, res)'.` });
+            message: `${detail} No extra auth predicate or legacy source is required. If ${entryHandler(action).file} already queries a Spring Data Repository (such as OwnerRepository or VetRepository), preserve that repository logic, its JPA entity return values (including nested collections and pagination), and its request parameters; otherwise edit ${entryHandler(action).file} (package ${pkg}) to declare: (1) @RestController public class ${cls} with final field 'private final ${cls}Service service;' and single-statement method '@GetMapping("${action.api.route}") public Object ${method}(@org.springframework.web.bind.annotation.RequestParam(required = false) String view) { return this.service.load(view); }' (do NOT add any other @GetMapping/@RequestMapping methods or @Controller classes); (2) package-private '@org.springframework.stereotype.Service class ${cls}Service' with 'private final org.springframework.jdbc.core.JdbcTemplate jdbc;' and method 'Object load(String view)' that reads, with JdbcTemplate or the existing Spring Data Repository, the persisted rows of the migrated tables this endpoint's frozen contract reads, and returns them in the shape of the response interface in /work/input/candidate/${action.api.file}; never return hard-coded, sample, or empty placeholder data; (3) package-private '@org.springframework.stereotype.Component class ${cls}Filter implements jakarta.servlet.Filter' that intercepts '/actuator/health', '/actuator/health/readiness', and '/actuator/health/liveness' (executes 'this.jdbc.queryForObject("SELECT 1", Integer.class);' and writes HTTP 200 application/json '{"status":"UP"}') and forwards any GET request where '!path.equals("/") && !path.startsWith("/api/") && !path.startsWith("/actuator/") && (!path.contains(".") || (path.endsWith(".html") && !path.equals("/index.html")))' via 'req.getRequestDispatcher("/index.html").forward(req, res)'.` });
           for (const appFile of missingUnits.length ? await candidateFiles(path.join(runDir, "target"), "backend/src/main/java", /Application\.java$/).catch(() => []) : []) {
             const appSource = await readFile(path.join(runDir, "target", appFile), "utf8").catch(() => "");
             const appPkg = /^package\s+([\w.]+);/m.exec(appSource)?.[1];
@@ -194,15 +194,17 @@ export async function recordLegacyGateVerdict(runDir: string, contract: LegacyEn
       ["Invalid API client", wiring.typescript.fakeClient]] as const) {
       for (const { file, exportName } of rows.slice(0, 8)) {
         const screen = contract.screens.find(item => item.file === file && item.exportName === exportName);
-        const api = screen?.requiredApi[0] ?? contract.actions[0]?.api;
-        const apiMod = api ? `../api/${path.posix.basename(api.file).replace(/\.ts$/, ".js")}` : undefined;
-        const hint = message === "Unwired screen" && api && apiMod ?
-          ` No extra UI freeze or candidate context is needed: make ${exportName}() a self-contained zero-arg component in ${file} (do not import ./entity-list.js) that imports { ${api.exportName} } from "${apiMod}", calls React.useEffect(() => { void ${api.exportName}().then(setState); }, []) with const [state, setState] = React.useState<any>(null). Keep or reproduce the screen's legacy layout from /work/input/contract/legacy-ui (page.html, styles.css, nodes.json) when present; otherwise render the API data as readable text and lists, not JSON.stringify.` : "";
+        const apis = screen?.requiredApi.length ? screen.requiredApi : contract.actions.slice(0, 1).map(item => item.api);
+        const apiMod = (api: { file: string }) => `../api/${path.posix.basename(api.file).replace(/\.ts$/, ".js")}`;
+        const imports = apis.map(api => `{ ${api.exportName} } from "${apiMod(api)}"`).join(" and ");
+        const extraApis = apis.length > 1 ? ` and wires ${apis.slice(1).map(api => `${api.exportName}()`).join(", ")} into its rendered JSX or form handlers` : "";
+        const hint = message === "Unwired screen" && apis[0] ?
+          ` No extra UI freeze or candidate context is needed: make ${exportName}() a self-contained zero-arg component in ${file} (do not import ./entity-list.js) that imports ${imports}, calls React.useEffect(() => { void ${apis[0].exportName}().then(setState); }, []) with const [state, setState] = React.useState<any>(null)${extraApis}. Keep or reproduce the screen's legacy layout from /work/input/contract/legacy-ui (page.html, styles.css, nodes.json) when present; otherwise render the API data as readable text and lists, not JSON.stringify. Preserve the screen's existing JSX structure, CSS classes, element IDs, and child components instead of replacing the layout with a generic placeholder.` : "";
         const client = message === "Invalid API client" ? contract.actions.find(item => item.api.file === file && item.api.exportName === exportName)?.api : undefined;
         const detail = `${message}: ${file}#${exportName}.${client ? apiClientHint(file, exportName, client.route) : hint}`;
         diagnostics.push({ file, message: detail });
-        if (message === "Unwired screen" && api) diagnostics.push({ file: api.file,
-          message: `Keep ${api.exportName} exported in ${api.file} calling fetch("${api.route.replace(/^\//, "")}") so ${file} can import it from "${apiMod}".` });
+        if (message === "Unwired screen") for (const api of apis) diagnostics.push({ file: api.file,
+          message: `Keep ${api.exportName} exported in ${api.file} calling fetch("${api.route.replace(/^\//, "")}") so ${file} can import it from "${apiMod(api)}".` });
         failures.push(`${message}: ${file}#${exportName}.`);
       }
       if (message === "Unwired screen" && rows.length && await stat(path.join(runDir, "target", "web/src/main.ts")).catch(() => undefined)) {
@@ -224,7 +226,8 @@ export async function recordLegacyGateVerdict(runDir: string, contract: LegacyEn
   }
   if (architecture?.patchable) failures.push(...architecture.failures);
   const staticFailureCount = failures.length;
-  const blocked = deployment?.blocked && staticFailureCount === 0 ? deployment.blocked : undefined;
+  const buildBlocked = build?.passed === false ? build.blocked : undefined;
+  const blocked = buildBlocked ? { message: buildBlocked } : deployment?.blocked && staticFailureCount === 0 ? deployment.blocked : undefined;
   if (deployment?.patchable) failures.push(...deployment.failures);
   diagnostics.push(...await deploymentDiagnostics(path.join(runDir, "target"), deployment?.stageFailure, contractBackend(contract)));
   const mismatch = runtime?.failure?.kind === "mismatch" ? runtime.failure.message : undefined;
@@ -260,7 +263,8 @@ export async function recordLegacyGateVerdict(runDir: string, contract: LegacyEn
   if (architecture) await writeJson(path.join(runDir, "inventory", "architecture-verdict.json"), architecture);
   if (runtime) await writeJson(path.join(runDir, "inventory", "runtime-evidence-verdict.json"), runtime);
   if (deployment) await writeJson(path.join(runDir, "inventory", "deployment-verdict.json"), deployment);
-  const dispatchBlock = await dispatchPublicationBlock(runDir, contract);
+  const dispatchBlock = sourceOnly && "java" in wiring && wiring.gates["java-call-graph"] === "passed" ?
+    undefined : await dispatchPublicationBlock(runDir, contract);
   if (dispatchBlock) failures.push(dispatchBlock);
   const verdict = await legacyPublicationDecision(planned, contextReady, gates,
     missingInputs.length + unmetNfrs + Number(!build?.passed) + Number(dispatchBlock !== undefined),

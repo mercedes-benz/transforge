@@ -13,6 +13,8 @@ import { verifyLegacyTraceability } from "../checks/legacy-traceability-gate.ts"
 import type { Esb } from "../esb/index.ts";
 import { configuredWriterAdmission } from "../esb/takeover-fence.ts";
 import { assertCatalogPair, readRunPlaybook as loadPlaybook, readRunProject as loadProject } from "../project/catalog-source.ts";
+import { permittedTarget } from "../console/onboarding.ts";
+import { maxGenerationCap } from "./generation-budget.ts";
 import { resolveProject } from "../project/resolve.ts";
 import { businessSlices, readBusinessInventory, storeBusinessInventory } from "./business-parity.ts";
 import { convertStage } from "./convert-stage.ts";
@@ -38,7 +40,7 @@ import type { LockedNfrRules } from "./nfr-contract.ts";
 import { provisionNfrTwins, stopNfrTwins } from "./nfr-twins.ts";
 import { configRevision } from "./provenance.ts";
 import { publishLiveCandidate, publishTarget, remoteTarget, retainCandidate } from "./publish-target.ts";
-import { attachScaling, maybeRecordSpiderBaseline, prepare, runMode, runWorkerPreflight } from "./run-setup.ts";
+import { attachScaling, freezeParityThreshold, recordRunSettings, withoutParityThreshold, maybeRecordSpiderBaseline, prepare, runMode, runWorkerPreflight } from "./run-setup.ts";
 import { models } from "./run-options.ts";
 import { salvageStage } from "./salvage-stage.ts";
 import { recordSourceOnly, sourceOnlyEvidence, sourceOnlyTopic, sourceOnlyWaiting } from "./source-only.ts";
@@ -68,11 +70,22 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
       })))) : undefined;
     const stage: Stage = { esb, deps, assets, options: args.options,
       run: (name, fn) => esb.step(name, () => admit(args.runId, name, async () => { deps.onStep?.(name); return fn(); })) };
-    const resolved = attachScaling(stage, resolveProject(await loadProject(args.projectFile), await loadPlaybook(args.playbookFile, recordedPlaybook(repo, args.playbookFile, assets))));
+    const resolved = await freezeParityThreshold(esb, await attachScaling(stage, resolveProject(await loadProject(args.projectFile), await loadPlaybook(args.playbookFile, recordedPlaybook(repo, args.playbookFile, assets))), path.join(deps.runsDir, args.runId)));
+    if (args.options?.sourceRepo) resolved.project.source.repo = args.options.sourceRepo;
+    const targetOverride = args.options?.targetRepo && permittedTarget(args.options.targetRepo, process.env);
+    if (targetOverride) resolved.project.target.repo = targetOverride;
+    if (args.options?.maxConvertIterations) resolved.playbook.loop.maxConvertIterations = args.options.maxConvertIterations;
+    if (args.options?.maxParallelSlices && stage.scaling) stage.scaling.maxParallelSlices = args.options.maxParallelSlices;
     const runDir = path.join(deps.runsDir, args.runId);
-    const adaptiveBudget = args.options?.modes.sourceOnly ? resolved.project.sourceOnly?.generationBudget : undefined;
-    if (adaptiveBudget && args.runBudget !== undefined) throw new Error("The run budget is determined by the source-only generation plan.");
-    const budgets = { ...resolved.playbook.budgets, ...(args.runBudget ? { perRunRawTokens: args.runBudget, perTurnRawTokens: Math.min(resolved.playbook.budgets.perTurnRawTokens, args.runBudget) } : {}) };
+    const rawAdaptive = args.options?.modes.sourceOnly ? resolved.project.sourceOnly?.generationBudget : undefined;
+    if (rawAdaptive && args.runBudget !== undefined) throw new Error("The run budget is determined by the source-only generation plan.");
+    const budgets = { ...resolved.playbook.budgets, ...(args.runBudget ? { perRunRawTokens: args.runBudget, perTurnRawTokens: Math.min(resolved.playbook.budgets.perTurnRawTokens, args.runBudget) } : {}),
+      ...(args.options?.perTurnRawTokens && { perTurnRawTokens: args.options.perTurnRawTokens }),
+      ...(args.options?.perRunRawTokens && { perRunRawTokens: args.options.perRunRawTokens }) };
+    const adaptiveBudget = rawAdaptive && ("perRunRawTokens" in rawAdaptive || args.options?.perRunRawTokens || args.options?.perTurnRawTokens ? {
+      perRunRawTokens: Math.min(maxGenerationCap, args.options?.perRunRawTokens ?? ("perRunRawTokens" in rawAdaptive ? rawAdaptive.perRunRawTokens : budgets.perRunRawTokens)),
+      perTurnRawCeiling: args.options?.perTurnRawTokens ?? ("perTurnRawCeiling" in rawAdaptive && rawAdaptive.perTurnRawCeiling !== undefined ? Math.max(rawAdaptive.perTurnRawCeiling, budgets.perTurnRawTokens) : budgets.perTurnRawTokens),
+    } : rawAdaptive);
     const selected = activeAgent(assets);
     const config = selected?.image ? { ...resolved.playbook.agent, runtime: selected.runtime,
       images: { ...resolved.playbook.agent.images, [selected.runtime]: selected.image } } : resolved.playbook.agent;
@@ -87,7 +100,7 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
     const recoverable = remote && interactive && !sourceOnly && args.contractReview && !!args.agentId &&
       options?.operator?.authMode === "interactive-novnc";
     if (args.liveRecovery && !recoverable) throw new Error("Live recovery requires interactive remote conversion.");
-    const configSha256 = recoverable ? contractDigest({ resolved, assets, options, budgets }) : "";
+    const configSha256 = recoverable ? contractDigest({ resolved: withoutParityThreshold(resolved), assets, options, budgets }) : "";
     let reviewSha256: string | undefined;
     let session: string | undefined, stopAlerts: (() => void) | undefined;
     let lockedNfr: LockedNfrRules | undefined;
@@ -117,11 +130,11 @@ export function registerRunWorkflow(esb: Esb, newDeps: RunDeps) {
     }
     try {
     const recovery = args.liveRecovery && await stage.run("enterprise:restore-live-recovery", () =>
-      restoreLiveRecovery(runDir, args.runId, args.liveRecovery!, configSha256, resolved.project.source.commit));
+      restoreLiveRecovery(runDir, args.runId, args.liveRecovery!, configSha256, resolved.project.source.commit).then(async restored => { await recordRunSettings(runDir, resolved, stage); return restored; }));
     if (!recovery && !nfr) await signIn();
     if (!recovery) await stage.run("prepare", async () => {
       const revision = configRevision(deps.repo);
-      await prepare(runDir, resolved.project.source, resolved.project.target.repo, resolved.project.target.branch, !!session);
+      await prepare(runDir, resolved.project.source, resolved.project.target.repo, resolved.project.target.branch, !!session).then(() => recordRunSettings(runDir, resolved, stage));
       return { revision };
     });
     if (!recovery) await maybeRecordSpiderBaseline(stage, blocks, runDir, resolved, options);

@@ -61,7 +61,8 @@ const skillMetadata = z.strictObject({
 const skillPath = (id: string) => `skills/${assetId.parse(id)}/SKILL.md`;
 export const architecturePresentationSkill = skillPath("architecture-presentation");
 export const legacyArchitecturePresentationSkill = "playbooks/architecture-presentation.skill.md";
-const playbookSelection = z.object({ skills: z.array(assetId).max(30).optional(), presentationArchitecture: z.object({}).optional() });
+const playbookSelection = z.object({ skills: z.array(assetId).max(30).optional(), presentationArchitecture: z.object({}).optional(),
+  webTemplate: z.object({ npm: z.string().regex(/^assets\/npm\/[a-z0-9][\w.-]{0,60}$/) }).optional() });
 const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 async function loadSkill(repo: string, id: string, workflow: boolean) {
@@ -144,7 +145,8 @@ export async function readRunAssets(repo: string, playbook: string, agentId: str
       .map(dir => promptAssets(repo, dir))).then(files => files.flat()),
   ]);
   const presentation = selection.presentationArchitecture ? await loadSkill(repo, "architecture-presentation", true) : undefined;
-  return [source, book, ...resolvedSkills, ...prompts, ...(presentation ? [presentation] : [])];
+  const template = selection.webTemplate ? await Promise.all(["package.json", "package-lock.json"].map(name => asset(repo, `playbooks/${selection.webTemplate!.npm}/${name}`))) : [];
+  return [source, book, ...resolvedSkills, ...prompts, ...(presentation ? [presentation] : []), ...template];
 }
 
 /** Returns active Agent. */

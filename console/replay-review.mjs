@@ -3,6 +3,17 @@
 // SPDX-License-Identifier: EPL-2.0
 import { el } from "./detail.mjs";
 
+const pick = anchors => anchors.find(anchor => anchor !== "#main-navbar") ?? anchors[0] ?? "body";
+const uniqueChoices = rows => {
+  const seen = new Set();
+  return rows.filter(row => {
+    const key = `${row.actionId}\t${row.screenId}\t${row.path}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
 function crawlForm({ draft, receipt }, summary, session, endpoint, api, saved) {
   const form = el("form"), fields = [];
   const locked = new Set(receipt?.approved.map(row => row.path) ?? []);
@@ -12,7 +23,7 @@ function crawlForm({ draft, receipt }, summary, session, endpoint, api, saved) {
     group.append(el("legend", action.strutsPath ?? action.id));
     if (!action.proposedDiscoveryPaths.length) group.append(el("p", "No unambiguous URL proposed."));
     for (const path of action.proposedDiscoveryPaths) {
-      const input = Object.assign(el("input"), { type: "checkbox", checked: locked.has(path), disabled: !session.canApprove || Boolean(receipt) });
+      const input = Object.assign(el("input"), { type: "checkbox", checked: receipt ? locked.has(path) : true, disabled: !session.canApprove || Boolean(receipt) });
       const label = el("label");
       label.append(input, el("code", `GET ${path}`));
       group.append(label);
@@ -56,7 +67,7 @@ function actionFields(form, actions, proposals, receipt, editable) {
     byAction.set(row.actionId, rows);
   }
   return actions.flatMap(action => {
-    const choices = byAction.get(action.id) ?? [];
+    const choices = uniqueChoices(byAction.get(action.id) ?? []);
     const field = el("fieldset");
     field.append(el("legend", `${action.strutsPath ?? action.id} → ${action.targetApiRoute}`));
     group.append(field);
@@ -72,23 +83,37 @@ function actionFields(form, actions, proposals, receipt, editable) {
       legacy.append(Object.assign(el("option", `GET ${row.path} → screen ${screen} ${row.legacyAnchor}`), { value: String(index) }));
     }
     const prior = receipt?.actionMappings.find(row => row.actionId === action.id);
+    const defaultIndex = options.findIndex(row => row.legacyAnchor !== "#main-navbar");
     const index = prior ? options.findIndex(row => row.path === prior.legacyPath &&
-      row.screenId === prior.screenId && row.legacyAnchor === prior.legacyAnchor) : -1;
+      row.screenId === prior.screenId && row.legacyAnchor === prior.legacyAnchor) : (defaultIndex >= 0 ? defaultIndex : 0);
     legacy.value = index < 0 ? "" : String(index);
     legacy.disabled = !editable;
     const legacyLabel = el("label", "Cited legacy GET and forward anchor");
     legacyLabel.append(legacy);
     field.append(legacyLabel);
+    const selected = index >= 0 ? options[index] : undefined;
+    const defaults = selected ? {
+      targetPath: selected.path, targetAnchor: selected.legacyAnchor, legacyMessages: ".alert", targetMessages: ".alert",
+    } : {};
     const inputs = Object.entries({
       targetPath: "Candidate UI entry route", targetAnchor: "Candidate forward / displayed data selector",
       legacyMessages: "Legacy message and error code selector", targetMessages: "Candidate message and error code selector",
     }).map(([key, text]) => {
       const input = Object.assign(el("input"), { type: "text", maxLength: key === "targetPath" ? 400 : 120,
-        disabled: !editable, value: prior?.[key] ?? "" });
+        disabled: !editable, value: prior ? prior[key] ?? "" : defaults[key] ?? "" });
       const label = el("label", text);
       label.append(input);
       field.append(label);
       return [key, input];
+    });
+    legacy.addEventListener("change", () => {
+      const row = legacy.value !== "" && options[Number(legacy.value)];
+      if (!row) return;
+      for (const [key, input] of inputs) {
+        if (key === "targetPath") input.value = row.path;
+        else if (key === "targetAnchor") input.value = row.legacyAnchor;
+        else if (!input.value.trim()) input.value = ".alert";
+      }
     });
     return [() => {
       const row = legacy.value !== "" && options[Number(legacy.value)];
@@ -128,7 +153,7 @@ export function replayReviewPanel(summary, session, api, saved) {
     mutationLabel.append(mutations);
     form.append(mutationLabel, mutationHelp);
     for (const screen of draft.screens) {
-      const choices = discovery.candidates.filter(item => item.screenId === screen.id);
+      const choices = uniqueChoices(discovery.candidates.filter(item => item.screenId === screen.id));
       const group = el("fieldset");
       group.append(el("legend", screen.source[0]?.path ?? screen.id));
       form.append(group);
@@ -142,10 +167,16 @@ export function replayReviewPanel(summary, session, api, saved) {
       const target = Object.assign(el("input"), { type: "text", maxLength: 400, placeholder: "/candidate/route" });
       const selector = Object.assign(el("input"), { type: "text", maxLength: 120, placeholder: "CSS selector" });
       const prior = receipt?.screenMappings.find(row => row.screenId === screen.id);
-      const index = prior ? choices.findIndex(row => row.actionId === prior.actionId && row.path === prior.legacyPath) : choices.length === 1 ? 0 : -1;
+      const index = prior ? choices.findIndex(row => row.actionId === prior.actionId && row.path === prior.legacyPath) : 0;
       legacy.value = index >= 0 ? String(index) : "";
-      target.value = prior?.targetPath ?? "";
-      selector.value = prior?.selector ?? (index >= 0 && choices[index].anchors.length === 1 ? choices[index].anchors[0] : "");
+      target.value = prior ? prior.targetPath ?? "" : (index >= 0 ? choices[index].path : "");
+      selector.value = prior ? prior.selector ?? "" : (index >= 0 ? pick(choices[index].anchors) : "");
+      legacy.addEventListener("change", () => {
+        const row = legacy.value !== "" && choices[Number(legacy.value)];
+        if (!row) return;
+        target.value = row.path;
+        selector.value = pick(row.anchors);
+      });
       legacy.disabled = target.disabled = selector.disabled = !editable;
       for (const [text, input] of [["Legacy route", legacy], ["Target route", target], ["DOM selector", selector]]) {
         const label = el("label", text);

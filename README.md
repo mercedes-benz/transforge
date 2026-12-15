@@ -52,7 +52,7 @@ Use `npm run preflight -- --catalog` for an offline playbook configuration check
 See [creating a playbook](docs/creating-a-playbook.md) for how to add a migration,
 configure Console branding, and choose local or managed services.
 
-For a sample conversion with a real model, configure the local credentials
+For a conversion with a real model, configure the local credentials
 before creating the runtime Secret:
 
 ```bash
@@ -60,7 +60,7 @@ cp .env.local.example .env.local                # CODEX_API_KEY, CODEX_BASE_URL,
 # Edit .env.local with your model provider settings.
 bash infra/kind/secret.sh                       # K8s Secret tf4-llm from .env.local
 # Set TF4_DATABASE_URL to the connection URL for your local Compose database.
-npx tf4 run projects/pop.yaml --playbook projects/playbooks/apple2-6502-html5.yaml
+npx tf4 run path/to/project.yaml --playbook path/to/playbook.yaml
 ```
 
 Use `npx tf4 status RUN_ID` and, after reviewing the assets, `npx tf4 approve

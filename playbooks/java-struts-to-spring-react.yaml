@@ -90,12 +90,12 @@ legacyDispatch:
     - { name: submitChangeAction, pathArgument: 1, targetArgument: 2 }
     - { name: ButtonClick, pathArgument: 0, targetArgument: 1 }
 tracks:
-  - { id: database, archetype: data-migration }
-  - { id: backend, archetype: api, dependsOn: [database] }
-  - { id: frontend, archetype: ui, dependsOn: [backend, scheduler, exchange] }
-  - { id: batch, archetype: batch, dependsOn: [database] }
-  - { id: scheduler, archetype: scheduler, dependsOn: [batch] }
-  - { id: exchange, archetype: file-exchange, dependsOn: [batch] }
+  - { id: database, archetype: data-migration, globs: ["**/src/com/dcj/db/map/**", "**/*.sql"] }
+  - { id: backend, archetype: api, dependsOn: [database], globs: ["**/src/com/dcj/business/model/**", "**/src/com/dcj/common/base/**", "**/src/com/dcj/common/file/**", "**/src/com/dcj/common/foundation/**", "**/src/com/dcj/common/log/**", "**/src/com/dcj/common/message/**", "**/src/com/dcj/common/print/**", "**/src/com/dcj/common/taglib/**", "**/src/com/dcj/common/util/**", "**/src/com/dcj/db/*.java", "**/src/com/dcj/service/**", "**/src/*.props", "**/WEB-INF/conf/**", "**/WEB-INF/classes/**/*.props", "**/application.properties", "**/system.properties", "**/torque*.properties", "**/log4j.properties"] }
+  - { id: frontend, archetype: ui, dependsOn: [backend, scheduler, exchange], globs: ["**/WEB-INF/jsp/**", "**/WEB-INF/tld/**", "**/css/**", "**/js/**", "**/image/**", "**/tag-template.xml"] }
+  - { id: batch, archetype: batch, dependsOn: [database], globs: ["**/src/com/dcj/batch/**", "**/src/com/dcj/common/batch/**", "**/src/com/dcj/business/file/**"] }
+  - { id: scheduler, archetype: scheduler, dependsOn: [batch], globs: ["JobScheduler/**"] }
+  - { id: exchange, archetype: file-exchange, dependsOn: [batch], globs: ["scripts/**/jarc/**", "scripts/**/vpc/**", "scripts/**/svf/**", "scripts/**/common/**", "scripts/**/maintenance/**"] }
 salvage:
   categories:
     - id: business-inventory
@@ -120,6 +120,6 @@ validate:
       steps:
         - expect: [{ selector: main, attr: data-workflow-ready, equals: "true" }]
 agent: { models: { validation: secondary, summary: secondary } }
-loop: { maxConvertIterations: 3, stagnationWindow: 2 }
-budgets: { perTurnRawTokens: 150000, perRunRawTokens: 600000 }
+loop: { maxConvertIterations: 6, stagnationWindow: 3 }
+budgets: { perTurnRawTokens: 1000000, perRunRawTokens: 150000000, slicePlanningTokens: 150000 }
 assetPolicy: { default: original-recreation }

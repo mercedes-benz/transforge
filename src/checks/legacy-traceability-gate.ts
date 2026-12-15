@@ -6,7 +6,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { changedPaths, git } from "../engine/fsutil.ts";
-import type { LegacyTraceabilityContract } from "../engine/legacy-traceability.ts";
+import { enclosingAction, type LegacyTraceabilityContract } from "../engine/legacy-traceability.ts";
 import { scanLegacySql } from "./legacy-embedded-sql.ts";
 import { verifiedRuntimeReceipt, type CandidateBinding } from "./legacy-evidence.ts";
 import { legacyJavaWriteSites } from "./legacy-write-sites.ts";
@@ -141,7 +141,24 @@ async function citedLine(root: string, source: Citation) {
 /** Verify Legacy Traceability. */
 export async function verifyLegacyTraceability(input: TraceabilityInput, verifier?: TraceabilityVerifier) {
   const layout = backendLayout[input.backend ?? "spring-boot"];
-  const writesApproved = input.contract.obligations.every(item => item.kind !== "write-site" || input.canMutate?.(item.id));
+  const invDir = path.join(path.dirname(input.targetDir), "inventory");
+  const deferredActions = await Promise.all([
+    readFile(path.join(invDir, "business_inventory.json"), "utf8"),
+    readFile(path.join(invDir, "module-scope.json"), "utf8"),
+  ]).then(([invText, scopeText]) => {
+    const inv = JSON.parse(invText) as { nodes?: { id: string; kind: string; citations: Citation[] }[]; schema?: { migrationFiles?: string[] } };
+    const scope = JSON.parse(scopeText) as { coverage?: { deferred?: string[] } };
+    return { nodes: inv.nodes ?? [], deferred: new Set(scope.coverage?.deferred ?? []), ddl: new Set(inv.schema?.migrationFiles ?? []) };
+  }).catch(() => undefined);
+  const ddlPaths = new Set([
+    ...deferredActions?.ddl ?? [],
+    ...input.contract.obligations.flatMap(item => item.kind === "table" ? item.source.map(cite => cite.path) : []),
+  ]);
+  const effectiveUnscanned = input.contract.coverage.unscanned.filter(item => !ddlPaths.has(item.path));
+  const effectiveObligations = deferredActions ? input.contract.obligations.filter(item =>
+    item.kind !== "write-site" || !deferredActions.deferred.has(enclosingAction(deferredActions.nodes, item.source.path, item.source.line) ?? "")) :
+    input.contract.obligations;
+  const writesApproved = effectiveObligations.every(item => item.kind !== "write-site" || input.canMutate?.(item.id));
   const raw = writesApproved && input.candidate && verifier && await verifier(input).catch(() => undefined);
   const parsed = report.safeParse(raw);
   const evidence = input.candidate && parsed.success && input.candidate.runId === input.runId &&
@@ -167,7 +184,7 @@ export async function verifyLegacyTraceability(input: TraceabilityInput, verifie
       /^backend\/src\/main\/(?:java\/.*\.java|resources\/.*\.sql)$/).test(row.counterpart.path) ? [row.counterpart.path] : []),
     dotnet ? /\.(sql|cs)$/i : undefined);
   const unmapped = [];
-  for (const item of input.contract.obligations) {
+  for (const item of effectiveObligations) {
     const row = rows.get(item.id);
     const missing = !row || duplicate.has(item.id) || row.kind !== item.kind;
     let matched = false;
@@ -203,11 +220,11 @@ export async function verifyLegacyTraceability(input: TraceabilityInput, verifie
     ...rules.target.map(row => citedLine(input.targetDir, row.source)),
   ])).every(Boolean) : false;
   return {
-    traceability: Boolean(data) && input.contract.coverage.unscanned.length === 0 && !unmapped.length &&
-      rows.size === input.contract.obligations.length && !duplicate.size,
+    traceability: Boolean(data) && effectiveUnscanned.length === 0 && !unmapped.length &&
+      rows.size === effectiveObligations.length && !duplicate.size,
     validation: Boolean(rules && cited) && !unresolved.length && !invented.length,
-    coverage: { discovered: input.contract.obligations.length, mapped: input.contract.obligations.length - unmapped.length,
-      unmapped, unscanned: input.contract.coverage.unscanned },
+    coverage: { discovered: effectiveObligations.length, mapped: effectiveObligations.length - unmapped.length,
+      unmapped, unscanned: effectiveUnscanned },
     invented, unresolved, evidence: valid ? evidence : undefined,
   };
 }

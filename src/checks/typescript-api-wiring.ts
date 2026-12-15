@@ -74,21 +74,46 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
   const hookCall = (node: ts.Expression, name: string) => ts.isCallExpression(node) && (
     (ts.isIdentifier(node.expression) && node.expression.text === name) ||
     (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === name));
-  function reaches(symbol: ts.Symbol, sink: (call: ts.CallExpression, called: ts.Symbol | undefined) => boolean, visited: Set<ts.Symbol>): boolean {
+  function reaches(symbol: ts.Symbol, sink: (call: ts.CallExpression, called: ts.Symbol | undefined) => boolean,
+    visited: Set<ts.Symbol>, params: ReadonlyMap<ts.Symbol, ts.Symbol> = new Map()): boolean {
     const declaration = callable(symbol);
     if (!declaration || visited.has(symbol) || invalidFiles.has(declaration.getSourceFile().fileName)) return false;
     if (!ts.isFunctionDeclaration(declaration) && !ts.isArrowFunction(declaration) && !ts.isFunctionExpression(declaration)) return false;
     visited.add(symbol);
-    const results = new Set<ts.Symbol>(), setters = new Map<ts.Symbol, ts.Symbol>();
+    const effective = (target?: ts.Symbol) => {
+      let current = target;
+      while (current && params.has(current)) current = params.get(current);
+      return current;
+    };
+    const results = new Set<ts.Symbol>(), setters = new Map<ts.Symbol, ts.Symbol>(), handlers = new Map<ts.Symbol, ts.FunctionDeclaration>();
     const visit = (node: ts.Node): boolean => {
       if (ts.isIdentifier(node)) {
-        const returned = checker.getSymbolAtLocation(node);
+        const returned = effective(resolve(ts.isShorthandPropertyAssignment(node.parent)
+          ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node)));
         return returned !== undefined && results.has(returned);
       }
       if (ts.isCallExpression(node)) {
-        const called = resolve(checker.getSymbolAtLocation(node.expression));
-        if (sink(node, called) || called && reaches(called, sink, visited)) return true;
+        const called = effective(resolve(checker.getSymbolAtLocation(node.expression)));
+        const callee = called && callable(called);
+        const nextParams = new Map(params);
+        if (callee && (ts.isFunctionDeclaration(callee) || ts.isArrowFunction(callee) || ts.isFunctionExpression(callee))) {
+          node.arguments.forEach((arg, index) => {
+            const param = callee.parameters[index];
+            const argSymbol = ts.isIdentifier(arg) ? effective(resolve(checker.getSymbolAtLocation(arg))) : undefined;
+            const paramSymbol = param && ts.isIdentifier(param.name) ? checker.getSymbolAtLocation(param.name) : undefined;
+            if (argSymbol && paramSymbol) nextParams.set(paramSymbol, argSymbol);
+          });
+        }
+        if (sink(node, called) || called && reaches(called, sink, visited, nextParams)) return true;
         return node.arguments.some(arg => visit(arg));
+      }
+      if (ts.isObjectLiteralExpression(node))
+        return node.properties.some(prop => (ts.isPropertyAssignment(prop) && visit(prop.initializer)) ||
+          (ts.isShorthandPropertyAssignment(prop) && visit(prop.name)) || (ts.isSpreadAssignment(prop) && visit(prop.expression)));
+      if (ts.isTemplateExpression(node)) return node.templateSpans.some(span => visit(span.expression));
+      if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && ts.isIdentifier(node.tagName) && /^[A-Z]/.test(node.tagName.text)) {
+        const component = effective(resolve(checker.getSymbolAtLocation(node.tagName)));
+        if (component && reaches(component, sink, visited, params)) return true;
       }
       if (ts.isParenthesizedExpression(node) || ts.isAwaitExpression(node) ||
         ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return visit(node.expression);
@@ -99,8 +124,12 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
       return false;
     };
     const inspectEffect = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && visit(node.initializer)) {
+        const local = checker.getSymbolAtLocation(node.name);
+        if (local) results.add(local);
+      }
       if (ts.isCallExpression(node)) {
-        const called = resolve(checker.getSymbolAtLocation(node.expression));
+        const called = effective(resolve(checker.getSymbolAtLocation(node.expression)));
         const target = called && setters.get(called);
         if (target && node.arguments[0] && visit(node.arguments[0])) results.add(target);
         if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "then" &&
@@ -117,11 +146,27 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
       }
       ts.forEachChild(node, inspectEffect);
     };
+    const referencedHandlers = (node: ts.Node) => {
+      if (ts.isIdentifier(node)) {
+        const sym = resolve(checker.getSymbolAtLocation(node));
+        const fn = sym && handlers.get(sym);
+        if (sym && fn?.body) { handlers.delete(sym); inspectEffect(fn.body); }
+      }
+      ts.forEachChild(node, referencedHandlers);
+    };
     if (!declaration.body) return false;
     if (!ts.isBlock(declaration.body)) return visit(declaration.body);
     for (const statement of declaration.body.statements) {
-      if (ts.isReturnStatement(statement)) return statement.expression ? visit(statement.expression) : false;
+      if (ts.isReturnStatement(statement)) {
+        if (!statement.expression) return false;
+        referencedHandlers(statement.expression);
+        return visit(statement.expression);
+      }
       if (ts.isThrowStatement(statement)) return false;
+      if (ts.isFunctionDeclaration(statement) && statement.name) {
+        const sym = checker.getSymbolAtLocation(statement.name);
+        if (sym) handlers.set(sym, statement);
+      }
       if (ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) {
         for (const item of statement.declarationList.declarations) {
           if (ts.isArrayBindingPattern(item.name) && item.initializer && hookCall(item.initializer, "useState")) {
@@ -132,6 +177,13 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
               if (state && setter) setters.set(setter, state);
             }
           }
+          if (ts.isObjectBindingPattern(item.name) && item.initializer && visit(item.initializer)) {
+            for (const element of item.name.elements) if (ts.isBindingElement(element) && ts.isIdentifier(element.name)) {
+              const bound = checker.getSymbolAtLocation(element.name);
+              if (bound) results.add(bound);
+            }
+            continue;
+          }
           if (!ts.isIdentifier(item.name) || !item.initializer || !visit(item.initializer)) continue;
           const binding = checker.getSymbolAtLocation(item.name);
           if (binding) results.add(binding);
@@ -140,7 +192,8 @@ export function checkTypescriptApiWiring(files: SourceFile[], screens: Screen[],
       if (ts.isExpressionStatement(statement) && hookCall(statement.expression, "useEffect") &&
         ts.isCallExpression(statement.expression) && statement.expression.arguments[0])
         inspectEffect(statement.expression.arguments[0]);
-      if (!ts.isVariableStatement(statement) && !ts.isExpressionStatement(statement) && !ts.isFunctionDeclaration(statement)) return false;
+      if (!ts.isVariableStatement(statement) && !ts.isExpressionStatement(statement) &&
+        !ts.isFunctionDeclaration(statement) && !ts.isIfStatement(statement)) return false;
     }
     return false;
   }

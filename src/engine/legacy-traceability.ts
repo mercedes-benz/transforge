@@ -9,18 +9,32 @@ import { legacyValidation } from "../checks/legacy-validation.ts";
 import { legacyJavaWriteSites } from "../checks/legacy-write-sites.ts";
 import { writeJson } from "./fsutil.ts";
 
+/** Finds the enclosing action node ID in a source file for a 1-based line number. */
+export function enclosingAction(nodes: readonly { id: string; kind: string; citations: readonly { path: string; line: number }[] }[],
+  filePath: string, line: number) {
+  const actions = nodes.flatMap(node => node.kind === "action" ?
+    node.citations.filter(cite => cite.path === filePath).map(cite => ({ id: node.id, line: cite.line })) : [])
+    .sort((a, b) => a.line - b.line);
+  return ([...actions].reverse().find(item => item.line <= line) ?? actions[0])?.id;
+}
+
 /** Record Legacy Traceability. */
 export async function recordLegacyTraceability(runDir: string, sourceCommit: string, inventory: LegacyInventory,
-  exclusions: readonly { path: string }[], reviewed = false) {
+  exclusions: readonly { path: string }[], reviewed = false, fullInventory = inventory) {
   const excluded = new Set(exclusions.map(item => item.path));
+  const selectedIds = new Set(inventory.nodes.map(node => node.id));
   const source = path.join(runDir, "source");
   const included = inventory.files.filter(file => !excluded.has(file.path)).map(file => file.path);
+  const ddlFiles = new Set([
+    ...fullInventory.nodes.flatMap(node => node.kind === "table" ? node.citations.map(cite => cite.path) : []),
+    ...inventory.nodes.flatMap(node => node.kind === "table" ? node.citations.map(cite => cite.path) : []),
+  ]);
   const java = included.filter(file => /\.java$/i.test(file));
   const [writes, sql] = await Promise.all([
     legacyJavaWriteSites(source, java).catch(() => ({
       files: java.length, sites: [], skipped: java.map(path => ({ path, reason: "Java write-site scanner was unavailable." })),
     })),
-    scanLegacySql(source, included),
+    scanLegacySql(source, included.filter(file => !ddlFiles.has(file))),
   ]);
   const errorClasses = new Map(inventory.errorClasses.map(item => [item.id, item]));
   const unitsByPath = new Map<string, Set<string>>();
@@ -35,11 +49,16 @@ export async function recordLegacyTraceability(runDir: string, sourceCommit: str
       ...(node.kind === "error" && { classification: errorClasses.get(node.id) }),
       required: node.kind === "table" ? ["entity", "migration", "query-parity"] : ["source-trigger", "target-negative-or-boundary-test"],
     }]),
-    ...[...writes.sites, ...sql.sites].map(site => ({
-      id: createHash("sha256").update(JSON.stringify(site)).digest("hex"),
-      kind: "write-site" as const, source: site, candidateUnits: [...unitsByPath.get(site.path) ?? []].sort(),
-      required: ["legacy-call-chain", "target-write-counterpart", "database-diff"],
-    })),
+    ...[...writes.sites, ...sql.sites].flatMap(site => {
+      const enclosing = enclosingAction(fullInventory.nodes, site.path, site.line);
+      if (enclosing && !selectedIds.has(enclosing)) return [];
+      return [{
+        id: createHash("sha256").update(JSON.stringify(site)).digest("hex"),
+        kind: "write-site" as const, source: site,
+        candidateUnits: enclosing ? [enclosing] : [...unitsByPath.get(site.path) ?? []].sort(),
+        required: ["legacy-call-chain", "target-write-counterpart", "database-diff"],
+      }];
+    }),
   ];
   const coverage = { discovered: obligations.length, mapped: 0,
     unmapped: obligations.map(item => ({ id: item.id, reason: "No independent source-to-target evidence." })),

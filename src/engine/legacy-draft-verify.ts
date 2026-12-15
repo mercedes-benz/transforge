@@ -7,6 +7,7 @@ import { iterationDecision, repeatedFailures } from "../../modules/decision-rule
 import { git } from "./fsutil.ts";
 import { legacyPromptFragment } from "./legacy-prompt-fragments.ts";
 import { creatableFile, trackedSlicePaths } from "./legacy-slice-workspace.ts";
+import { touchesWebPackage, webTemplateInstructions } from "./legacy-web-template.ts";
 import { entryHandler } from "./legacy-entry-points.ts";
 import { batchedRepair } from "./legacy-batched-repair.ts";
 import { mountLegacyRepairEvidence, repairEvidenceInstructions } from "./legacy-repair-prompt.ts";
@@ -42,7 +43,7 @@ export async function verifyAndRepair(c: DraftContext) {
         await mountRevision(input).then(() => mount(input));
         const prompt = await legacyPromptFragment("legacy-compile-repair", stage.assets,
           JSON.stringify(verdict.compilation.map(row => row.message)));
-        return turn(`enterprise-patch-${round}`, prompt + revisionInstructions, "secondary",
+        return turn(`enterprise-patch-${round}`, prompt + revisionInstructions + await webTemplateInstructions(input, stage.assets, touchesWebPackage(verdict.compilation)), "secondary",
           input, undefined, files, "compile-only", false, [...files], recovered);
       }
       if (verdict.diagnostics?.length) {
@@ -53,7 +54,8 @@ export async function verifyAndRepair(c: DraftContext) {
           await Promise.all(["contract", "legacy"].map(name => mkdir(path.join(input, name))));
           await mountRevision(input).then(() => mount(input));
           const prompt = await legacyPromptFragment("legacy-verifier-repair", stage.assets, JSON.stringify(diagnostics));
-          return turn(`enterprise-patch-${round}`, prompt + revisionInstructions + await repairLayoutInstructions(runDir, input, diagnostics, stage.assets), "secondary",
+          return turn(`enterprise-patch-${round}`, prompt + revisionInstructions + await repairLayoutInstructions(runDir, input, diagnostics, stage.assets) +
+            await webTemplateInstructions(input, stage.assets, touchesWebPackage(diagnostics)), "secondary",
             input, undefined, files, "diagnostics-only", false, [...files], recovered);
         }
       }

@@ -39,6 +39,7 @@ migrate() {
     'export PGPASSWORD=$POSTGRES_PASSWORD; exec pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -h 127.0.0.1 -U postgres -d tf4_import' \
     <"$TF4_REVIEWED_DB_DUMP"
   k exec -i postgres-0 -- psql -X -v ON_ERROR_STOP=1 -U postgres -d tf4_import < infra/postgres/50-tenant-catalog.sql
+  k exec -i postgres-0 -- psql -X -v ON_ERROR_STOP=1 -U postgres -d tf4_import < infra/postgres/60-project-parity-thresholds.sql
   tar -C "$TF4_REVIEWED_RUN_EXPORT" -cf - -- "${runs[@]}" |
     k exec -i state-import -- tar --no-same-owner --no-same-permissions --keep-old-files -xf - -C /import
   (cd -- "$TF4_REVIEWED_RUN_EXPORT"

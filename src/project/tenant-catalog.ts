@@ -19,10 +19,18 @@ const project = z.union([projectSchema, twinProjectSchema]);
 const playbook = z.union([playbookSchema, twinPlaybookSchema]);
 export const playbookRevision = z.number().int().min(0).max(2147483647);
 export const playbookDigest = z.string().regex(/^[a-f0-9]{64}$/);
+const isoSql = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
+const stored = z.object({ definition: z.unknown(), threshold: z.object({ revision: playbookRevision, minSsim: z.number().nullable(), by: z.string(), at: z.string() }).nullable() });
 const current = z.object({ revision: playbookRevision, definition: playbook });
 const receipt = z.object({ revision: playbookRevision, previousDigest: playbookDigest, digest: playbookDigest, adoptedAt: z.string() });
 export const revisionContents = (definition: unknown) => stringify(definition, { sortMapEntries: true });
 export const revisionDigest = (definition: unknown) => createHash("sha256").update(revisionContents(definition)).digest("hex");
+/** Digest of a project's stored definition: the effective parity threshold is not part of it. */
+export function rawProjectDigest(definition: object) {
+  const { parityThreshold: _threshold, ...stored } = definition as Record<string, unknown>;
+  void _threshold;
+  return revisionDigest(stored);
+}
 export const projectArchitectureImport = z.strictObject({
   project: projectId,
   sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
@@ -37,11 +45,25 @@ function checkedBook(value: unknown, id: string) {
 
 export function tenantCatalog(configuredNamespace: string, databaseUrl = databaseUrlFromEnv()) {
   const tenant = catalogTenant.parse(configuredNamespace);
-  async function query(sql: string, values: string[]) {
+  async function query(sql: string, values: (string | null)[]) {
     const db = new Client({ ...databaseConnection(databaseUrl), ...databaseLimits() });
     await db.connect();
     try { return await db.query<{ definition: unknown }>(sql, [tenant, ...values]); }
     finally { await db.end(); }
+  }
+  async function readProject(id: string) {
+    const { rows } = await query(`SELECT jsonb_build_object('definition', p.definition, 'threshold', (
+        SELECT jsonb_build_object('revision', t.revision, 'minSsim', t.min_ssim, 'by', t.actor, 'at', to_char(t.set_at AT TIME ZONE 'UTC', '${isoSql}'))
+        FROM public.tf4_project_parity_thresholds t WHERE (t.tenant_id, t.project_id) = (p.tenant_id, p.project_id)
+        ORDER BY t.revision DESC LIMIT 1)) AS definition
+      FROM public.tf4_projects p WHERE p.tenant_id = $1 AND p.project_id = $2`, [projectId.parse(id)]);
+    if (!rows[0]) return;
+    const { definition: raw, threshold } = stored.parse(rows[0].definition);
+    const { parityThreshold: _stored, ...base } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    void _stored;
+    const definition = project.parse(threshold?.minSsim == null ? base : { ...base, parityThreshold: { minSsim: threshold.minSsim, by: threshold.by, at: threshold.at } });
+    if (definition.name !== id) throw new Error("Tenant project ID mismatch.");
+    return { project: definition, revision: threshold?.revision ?? 0 };
   }
   return {
     async createProject(input: unknown, initialPlaybook?: unknown) {
@@ -63,12 +85,26 @@ export function tenantCatalog(configuredNamespace: string, databaseUrl = databas
       return rows.map(row => playbookId.parse(row.definition));
     },
     async project(id: string) {
-      const { rows } = await query("SELECT definition FROM public.tf4_projects WHERE tenant_id = $1 AND project_id = $2", [projectId.parse(id)]);
-      const row = rows[0];
-      if (!row) return;
-      const definition = project.parse(row.definition);
-      if (definition.name !== id) throw new Error("Tenant project ID mismatch.");
-      return definition;
+      return (await readProject(id))?.project;
+    },
+    /** Appends a parity threshold revision (null resets to the playbook default) when the project still has the reviewed digest. */
+    async setProjectParityThreshold(id: string, expectedDigest: string, minSsim: number | null, actor: string) {
+      const owner = projectId.parse(id), expected = playbookDigest.parse(expectedDigest), by = z.string().min(1).max(128).parse(actor);
+      const current = await readProject(owner);
+      if (!current || !projectSchema.safeParse(current.project).success || revisionDigest(current.project) !== expected) return;
+      const { rows } = await query(`INSERT INTO public.tf4_project_parity_thresholds (tenant_id, project_id, revision, min_ssim, previous_digest, actor)
+        SELECT p.tenant_id, p.project_id, $3::integer + 1, $4::double precision, $5, $6
+        FROM public.tf4_projects p WHERE (p.tenant_id, p.project_id) = ($1, $2)
+          AND $3::integer = COALESCE((SELECT max(revision) FROM public.tf4_project_parity_thresholds
+            WHERE (tenant_id, project_id) = ($1, $2)), 0)
+        ON CONFLICT DO NOTHING RETURNING to_char(set_at AT TIME ZONE 'UTC', '${isoSql}') AS definition`,
+      [owner, String(current.revision), minSsim === null ? null : String(minSsim), expected, by]);
+      if (!rows[0]) return;
+      const { parityThreshold: _previous, ...rest } = current.project as Record<string, unknown>;
+      void _previous;
+      const at = z.string().parse(rows[0].definition);
+      const next = projectSchema.parse({ ...rest, ...(minSsim !== null && { parityThreshold: { minSsim, by, at } }) });
+      return { digest: revisionDigest(next), at };
     },
     async installProjectArchitecture(input: unknown, expectedDigest: string) {
       const { project: id, sourceCommit, architecture } = projectArchitectureImport.parse(input);
@@ -77,7 +113,7 @@ export function tenantCatalog(configuredNamespace: string, databaseUrl = databas
       const raw = rows[0]?.definition;
       const checked = projectSchema.safeParse(raw);
       if (!checked.success || checked.data.name !== id || checked.data.source.commit !== sourceCommit ||
-          checked.data.architecture || revisionDigest(checked.data) !== expected) return false;
+          checked.data.architecture || rawProjectDigest(checked.data) !== expected) return false;
       const result = await query(`UPDATE public.tf4_projects
         SET definition = jsonb_set(definition, '{architecture}', $4::jsonb)
         WHERE tenant_id = $1 AND project_id = $2 AND definition = $3::jsonb AND NOT (definition ? 'architecture')`,

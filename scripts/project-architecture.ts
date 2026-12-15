@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { configuredCatalog } from "../src/project/catalog-source.ts";
-import { playbookDigest, projectArchitectureImport, revisionDigest } from "../src/project/tenant-catalog.ts";
+import { playbookDigest, projectArchitectureImport, rawProjectDigest, revisionDigest } from "../src/project/tenant-catalog.ts";
 
 async function main() {
   const [command, file, expected, expectedArchitecture, ...extra] = process.argv.slice(2);
@@ -20,7 +20,7 @@ async function main() {
     return "No matching conversion project without an architecture contract.";
   const architectureDigest = revisionDigest(input.architecture);
   if (command === "review") {
-    console.log(JSON.stringify({ tenant: catalog.tenant, project: input.project, projectDigest: revisionDigest(project), architectureDigest }));
+    console.log(JSON.stringify({ tenant: catalog.tenant, project: input.project, projectDigest: rawProjectDigest(project), architectureDigest }));
   } else {
     if (architectureDigest !== expectedArchitecture) return "Architecture changed; review again before installing.";
     if (!await catalog.store.installProjectArchitecture(input, expected!)) return "Project changed; review again before installing.";

@@ -39,7 +39,14 @@ export const newRunOptions = z.strictObject({
   agentId: z.literal("codex"), primary: model, secondary: model, modes: runModes,
   oldApplicationUrl: z.string().url().max(500),
   operator: operatorSettings.optional(),
+  sourceRepo: z.string().url().max(500).optional(),
+  targetRepo: z.string().url().max(500).optional(),
+  perTurnRawTokens: z.number().int().min(50_000).max(5_000_000).optional(),
+  perRunRawTokens: z.number().int().min(100_000).max(500_000_000).optional(),
+  maxConvertIterations: z.number().int().min(1).max(20).optional(),
+  maxParallelSlices: z.number().int().min(1).max(32).optional(),
 });
+export const conversionRunOptions = newRunOptions;
 /** Describes new Run Options. */
 export type NewRunOptions = z.infer<typeof newRunOptions>;
 export const twinRunOptions = newRunOptions.partial({ oldApplicationUrl: true });

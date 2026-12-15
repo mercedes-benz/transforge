@@ -13,29 +13,30 @@ type Source = Pick<Plan, "units" | "entryPoints" | "inventorySha256"> & Partial<
 const hash = (value: object) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 export function projectLegacyModule(scope: ModuleScope, plan: Source, inventory: LegacyInventory, schema: Plan["schema"],
-  expectedSeed: readonly SeedSummary[] | undefined, files: ReturnType<typeof reviewedFileUnits>, excluded: ReadonlySet<string>) {
-  if (scope.inventorySha256 !== plan.inventorySha256 || schema.unresolved.length || !expectedSeed?.length ||
+  expectedSeed: readonly SeedSummary[] | undefined, files: ReturnType<typeof reviewedFileUnits>, excluded: ReadonlySet<string>,
+  allowAssumedSeed = false) {
+  if (scope.inventorySha256 !== plan.inventorySha256 || (!allowAssumedSeed && (schema.unresolved.length || !expectedSeed?.length)) ||
       schema.sourceCommit !== plan.entryPoints.sourceCommit) return;
   const full = [...plan.entryPoints.actions, ...plan.entryPoints.screens].map(entry => entry.unit);
-  const allEntries = new Set(full);
   const actions = new Set(plan.entryPoints.actions.map(entry => entry.unit));
   const selected = new Set(scope.entryPoints);
-  if (scope.entryPoints.some(id => !allEntries.has(id)) || !scope.entryPoints.some(id => actions.has(id))) return;
+  const validEntries = new Set([...full, ...inventory.links.filter(link => link.label === "renders" && selected.has(link.from)).map(link => link.to)]);
+  if (scope.entryPoints.some(id => !validEntries.has(id)) || !scope.entryPoints.some(id => actions.has(id))) return;
   const unitsById = new Map(plan.units.map(unit => [unit.id, unit]));
   const nodesById = new Map(inventory.nodes.map(node => [node.id, node]));
   const tableNodes = new Map(inventory.nodes.filter(node => node.kind === "table").map(node => [node.name.toUpperCase(), node.id]));
   const schemaTables = new Map(schema.tables.map(table => [table.name, table]));
-  const summaries = new Map(expectedSeed.map(row => [row.table, row]));
+  const summaries = expectedSeed ? new Map(expectedSeed.map(row => [row.table, row])) : undefined;
   const tables = new Set(scope.tables);
   for (const name of tables) {
     const table = schemaTables.get(name);
-    if (!table || !tableNodes.has(name) || !summaries.has(name)) return;
+    if (!table || !tableNodes.has(name) || (summaries && !summaries.has(name))) return;
     for (const column of table.columns) if (column.foreign) tables.add(column.foreign.table);
     selected.add(tableNodes.get(name)!);
   }
   const neededViews = new Map<string, string[]>();
   for (const link of inventory.links) {
-    if (link.label === "renders" && allEntries.has(link.to))
+    if (link.label === "renders")
       neededViews.set(link.from, [...neededViews.get(link.from) ?? [], link.to]);
   }
   const paths = new Set(scope.files);
@@ -43,7 +44,7 @@ export function projectLegacyModule(scope: ModuleScope, plan: Source, inventory:
   for (const id of selected) {
     const unit = unitsById.get(id), node = nodesById.get(id);
     if (!unit || !node || (node.kind === "table" && !tables.has(node.name.toUpperCase()))) return;
-    for (const dep of [...unit.dependsOn, ...neededViews.get(id) ?? []]) selected.add(dep);
+    for (const dep of [...unit.dependsOn.filter(dep => node.kind !== "screen" || !actions.has(dep)), ...neededViews.get(id) ?? []]) selected.add(dep);
     for (const cite of node.citations) citations.add(cite.path);
   }
   if (full.some(id => selected.has(id) && !scope.entryPoints.includes(id))) return;
@@ -61,15 +62,25 @@ export function projectLegacyModule(scope: ModuleScope, plan: Source, inventory:
   }
   if (inventory.unresolved.some(item => selected.has(item.from))) return;
   if (schema.sql.some(site => paths.has(site.path) && !tables.has(site.table.toUpperCase()))) return;
+  const unresolved = allowAssumedSeed ? schema.unresolved.filter(item =>
+    ("table" in item && typeof item.table === "string" && tables.has(item.table.toUpperCase())) ||
+    ("path" in item && typeof item.path === "string" && paths.has(item.path))) : schema.unresolved;
+  if (unresolved.length) return;
+  const selectedActions = plan.entryPoints.actions.filter(action => selected.has(action.unit));
+  const selectedRoutes = new Set(selectedActions.map(action => action.api.route));
   const entryPoints = bindLegacyEntryPoints(plan.entryPoints.sourceCommit,
-    plan.entryPoints.actions.filter(action => selected.has(action.unit)),
-    plan.entryPoints.screens.filter(screen => selected.has(screen.unit)), plan.entryPoints.backend);
+    selectedActions,
+    plan.entryPoints.screens.filter(screen => selected.has(screen.unit))
+      .map(screen => ({ ...screen, requiredApi: screen.requiredApi.filter(api => selectedRoutes.has(api.route)) })),
+    plan.entryPoints.backend);
   const selectedFiles = [...files.filter(file => paths.has(file.node.name)), ...supporting];
-  const units = [...plan.units.filter(unit => selected.has(unit.id)), ...selectedFiles.map(file => file.unit)];
+  const units = [...plan.units.filter(unit => selected.has(unit.id))
+    .map(unit => ({ ...unit, dependsOn: unit.dependsOn.filter(dep => selected.has(dep)) })),
+    ...selectedFiles.map(file => file.unit)];
   const sourceNodes = inventory.nodes.filter(node => selected.has(node.id));
   const nodes = [...sourceNodes, ...selectedFiles.map(file => file.node)];
   const { sha256: fullSchemaSha256, ...structure } = schema;
-  const projected = { ...structure, tables: schema.tables.filter(table => tables.has(table.name)),
+  const projected = { ...structure, unresolved, tables: schema.tables.filter(table => tables.has(table.name)),
     sql: schema.sql.filter(site => paths.has(site.path)), fullSchemaSha256 };
   const included = full.filter(id => selected.has(id)).sort();
   const coverage = { included, deferred: full.filter(id => !selected.has(id)).sort(),
@@ -78,7 +89,7 @@ export function projectLegacyModule(scope: ModuleScope, plan: Source, inventory:
     schemaTables: [...tables].sort(), files: [...paths].sort(),
     workUnits: units.map(unit => unit.id), entryPointSha256: entryPoints.sha256 };
   return { receipt, units, nodes, entryPoints, schema: { ...projected, sha256: hash(projected) },
-    expectedSeed: expectedSeed.filter(row => tables.has(row.table)),
+    expectedSeed: expectedSeed?.filter(row => tables.has(row.table)),
     inventory: { ...inventory, nodes: sourceNodes, files: inventory.files.filter(file => paths.has(file.path)),
       links: inventory.links.filter(link => selected.has(link.from) && selected.has(link.to)) } };
 }

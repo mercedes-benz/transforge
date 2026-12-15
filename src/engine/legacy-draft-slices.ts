@@ -6,6 +6,7 @@ import path from "node:path";
 import { restoreWorkspaceArchive } from "../agents/workspace-transfer.ts";
 import { changedPaths, git, removeTree, writeJson } from "./fsutil.ts";
 import { validateParallelOutputs } from "./legacy-parallel-slices.ts";
+import { webTemplateInstructions } from "./legacy-web-template.ts";
 import { entryHandler } from "./legacy-entry-points.ts";
 import { copyWorkspaceInputs, sliceCommitPaths } from "./legacy-slice-workspace.ts";
 import { readSliceCommit } from "./legacy-slice-receipt.ts";
@@ -42,11 +43,13 @@ export async function generateSlices(c: DraftContext) {
     await mkdir(path.join(input, "legacy"));
     await writeFile(path.join(input, "contract", "units.json"), JSON.stringify(revision ? { ...slice.input, rules: revision.rules } : slice.input));
     const expectations = await replayExpectationInstructions(runDir, input, slice.input.work.map(packet => packet.unit.id), stage.assets) + await sliceLayoutInstructions(runDir, input, slice.input.work, stage.assets) +
-      (stage.scaling?.contextManifest ? await sliceApiInstructions(input, slice.input.work, stage.assets) : "");
+      (stage.scaling?.contextManifest ? await sliceApiInstructions(input, slice.input.work, stage.assets) : "") +
+      await webTemplateInstructions(input, stage.assets, slice.input.work.some(packet => packet.entryPoint && "requiredApi" in packet.entryPoint));
     await mountRevision(input);
     await mount(input);
     await copyWorkspaceInputs(path.join(runDir, "source"), path.join(input, "legacy"),
-      new Set(slice.input.work.flatMap(packet => packet.context.map(citation => citation.path))));
+      new Set([...slice.input.work.flatMap(packet => packet.context.map(citation => citation.path)),
+        ...plan.nodes.filter(node => node.kind === "file").map(node => node.name).slice(0, 64)]));
     publishSliceDispatch(stage, runDir, slice, index);
     return prepareTurn(`enterprise-generate-${index + 1}`,
       (index + 1 >= firstUnstarted ? revisedPrompt : prompt) + revisionInstructions + npmInstructions + expectations,
@@ -66,8 +69,9 @@ export async function generateSlices(c: DraftContext) {
   let batch = new Map<number, Awaited<ReturnType<typeof prepareBatch>>[number]>(), batchHead = 0, batchEnd = 0;
   for (const [index, slice] of slices.entries()) {
     if (index + 1 === prior.firstUnstarted) for (const unit of coveredUnits) completedUnits.add(unit);
-    const chosen = index >= throughCheckpoint && index >= batchEnd && batchLimit > 1 ?
+    const rawChosen = index >= throughCheckpoint && index >= batchEnd && batchLimit > 1 ?
       await planBatch(stage, dag, plan, slices, index, batchLimit, relatedFiles, () => agent.batchCapacity!(turnLimits)) : [];
+    const chosen = checkpoint ? rawChosen.filter(at => Math.floor(at / waveSize) === Math.floor(index / waveSize)) : rawChosen;
     if (chosen.length > 1) {
       const prepared = await stage.run(`enterprise:parallel:${index + 1}`, () => prepareBatch(chosen));
       batch = new Map(chosen.map((at, i) => [at, prepared[i]!]));

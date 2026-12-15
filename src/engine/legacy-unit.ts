@@ -18,9 +18,10 @@ type Input = { runId: string; unit: Unit; citations: Citation[]; maxContextToken
 const concurrentUnits = 16;
 
 export async function citedContext(source: string, citations: readonly Citation[], maxContextTokens: number,
-  receive?: (packet: { path: string; line: number; text: string }[]) => void) {
-  const checkout = await realpath(source);
-  const excerpts = new Map<string, string[]>();
+  receive?: (packet: { path: string; line: number; text: string }[]) => void,
+  cache?: { root?: string; excerpts: Map<string, string[]> }) {
+  const checkout = cache ? (cache.root ??= await realpath(source)) : await realpath(source);
+  const excerpts = cache?.excerpts ?? new Map<string, string[]>();
   const packets: { path: string; line: number; text: string }[][] = [];
   let packet: typeof packets[number] = [];
   let bytes = 2;
@@ -68,12 +69,13 @@ const contextReceipt = z.object({
 });
 
 /** Returns draft Context. */
-export async function draftContext(runDir: string, ordinal: number, unit: string) {
+export async function draftContext(runDir: string, ordinal: number, unit: string,
+  cache?: { root?: string; excerpts: Map<string, string[]> }) {
   const receipt = contextReceipt.parse(JSON.parse(await readFile(path.join(runDir, "inventory", "units", `${ordinal}.json`), "utf8")));
   if (receipt.id !== unit) throw new Error("Wrong unit context receipt.");
   const contents: { path: string; line: number; text: string }[][] = [];
   const verified = await citedContext(path.join(runDir, "source"), receipt.packets.flatMap(packet => packet.citations),
-    receipt.maxContextTokens, packet => contents.push(packet));
+    receipt.maxContextTokens, packet => contents.push(packet), cache);
   if (verified.packets.length !== receipt.packets.length || verified.packets.some((packet, i) => packet.sha256 !== receipt.packets[i]?.sha256))
     throw new Error("Source context does not match the frozen unit receipt.");
   return contents;

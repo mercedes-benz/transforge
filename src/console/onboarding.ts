@@ -83,7 +83,8 @@ export async function saveProject(repo: string, input: z.infer<typeof createProj
   let raw: unknown;
   try { raw = parse(input.definition, { maxAliasCount: 0 }); } catch { return; }
   const supplied = z.object({ source: z.object({ commit: z.string() }) }).passthrough().safeParse(raw);
-  if (!supplied.success || "assetPolicyApproval" in supplied.data || "legacyDecisions" in supplied.data) return;
+  if (!supplied.success || "assetPolicyApproval" in supplied.data || "legacyDecisions" in supplied.data ||
+      "parityThreshold" in supplied.data) return;
   const candidate = { ...supplied.data, name: input.name, source: { repo: source, commit: supplied.data.source.commit }, oldApplicationUrl,
     ...(input.legacyAuth && { legacyAuth: input.legacyAuth }),
     ...(input.sessionReadySelector && { sessionReadySelector: input.sessionReadySelector }) };

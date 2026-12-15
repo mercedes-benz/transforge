@@ -7,7 +7,7 @@ import { AgentStepLimitExceeded, type Agent, type AgentResult, type AgentTurn } 
 import { restoreWorkspaceArchive } from "../agents/workspace-transfer.ts";
 import { changedPaths, git, removeTree } from "./fsutil.ts";
 import { legacyRepairScope } from "./legacy-prompt-fragments.ts";
-import { copyTreeSettled, inspectDraft, publishSliceWorkspace, settledHead, settledStage, sparseSliceWorkspace } from "./legacy-slice-workspace.ts";
+import { copyTreeSettled, inspectDraft, publishSliceWorkspace, settledHead, settledStage, sliceWorkspaceFiles, sparseSliceWorkspace, staticWebAsset } from "./legacy-slice-workspace.ts";
 import { appendCompileChecklist } from "./legacy-repair-prompt.ts";
 import { type RecoveredTakeover } from "./takeover-step.ts";
 import type { DraftStage, RepairMode } from "./legacy-draft-context.ts";
@@ -63,7 +63,7 @@ export function createTurns({ stage, getAgent, target, drafts, budget, splitBudg
     const sources = await inspectDraft(draft);
     if (id) {
       let changed = false;
-      for (const file of sources) {
+      for (const file of [...sources, ...(await sliceWorkspaceFiles(draft)).filter(item => staticWebAsset.test(item))]) {
         const old = await readFile(path.join(target, file)).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
           return undefined;

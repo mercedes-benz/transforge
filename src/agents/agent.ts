@@ -92,7 +92,8 @@ export class BudgetedAgent implements Agent {
   }
 
   private batchTurnCap(limits: TurnLimits) {
-    return Math.min(this.budgets.perTurnRawTokens, limits.perTurnRawTokens || Infinity);
+    return Math.min(this.budgets.perTurnRawTokens,
+      this.budgets.perTurnUncachedTokens === undefined ? limits.perTurnRawTokens || Infinity : Infinity);
   }
 
   async runBatch(turns: AgentTurn[], limits: TurnLimits) {
@@ -122,7 +123,7 @@ export class BudgetedAgent implements Agent {
       let overBudget = false;
       await update();
       const perTurnUncachedTokens = this.budgets.perTurnUncachedTokens === undefined ? undefined :
-        Math.min(this.budgets.perTurnUncachedTokens, limits.perTurnUncachedTokens ?? cap, cap);
+        Math.min(this.budgets.perTurnUncachedTokens, limits.perTurnUncachedTokens ?? limits.perTurnRawTokens ?? cap, cap);
       const results = await Promise.allSettled(turns.map(async turn => this.inner.run(turn, {
         perTurnRawTokens: cap, ...(perTurnUncachedTokens !== undefined && { perTurnUncachedTokens }),
       })));

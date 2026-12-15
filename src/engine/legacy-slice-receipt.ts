@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { takeoverBudgetEstimate } from "../agents/agent.ts";
 import { git } from "./fsutil.ts";
-import { sourceFile } from "./legacy-slice-workspace.ts";
+import { sourceFile, staticWebAsset } from "./legacy-slice-workspace.ts";
 
 const id = z.string().regex(/^[a-f0-9]{64}$/);
 const sliceReceipt = z.union([z.strictObject({ id, recoveredByTakeover: z.literal(true) }),
@@ -13,11 +13,11 @@ const sliceReceipt = z.union([z.strictObject({ id, recoveredByTakeover: z.litera
   inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), rawTokens: z.number().int().nonnegative(),
   cachedInputTokens: z.number().int().nonnegative().optional(),
   }) })]);
-/** Reads and validates a source-changing slice commit receipt. */
+/** Reads and validates the receipt of a slice commit that changed source files or static web assets. */
 export function readSliceCommit(target: string, commit: string) {
   try {
     if (!git(target, ["diff-tree", "--no-commit-id", "--diff-filter=AM", "--name-only", "-z", "-r", commit])
-      .split("\0").some(file => sourceFile.test(file))) return;
+      .split("\0").some(file => sourceFile.test(file) || staticWebAsset.test(file))) return;
     return sliceReceipt.parse(JSON.parse(git(target, ["show", "-s", "--format=%b", commit])));
   } catch { return; }
 }

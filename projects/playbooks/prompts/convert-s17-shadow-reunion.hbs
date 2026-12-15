@@ -1,5 +1,0 @@
-{{!--
-SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
-SPDX-License-Identifier: EPL-2.0
---}}
-Extend Shadow state machine for Level 12 only; preserve prior appearances and existing guards. In AUTO.S stealsword removes room 15 col 1 row 0 sword entering room 18; ADDGUARD spawns once on room 15 entry if sword is absent. shadpos12 stands offscreen while Kid X >=150 then drops; strength 4 and visible opponent meter including during hold per GAMEBG.S DRAWOPPMETER. Use original Kid and sword art with existing XOR; use FinalShad battle, UNHOLY shared death and original sword draw, sheathe and approach triggers for reunion. On merge boost max/recharge, white flash 10 ticks, XOR on alternating ticks for 42 then timer -1; honor CTRL.S phantom bridge only in eligible empty top-row tiles. Expose shadowMergeTimer and shadowBridgeTiles and retain previous probe fields. Consult the supplied rule and the targeted existing shadow/player/combat modules; avoid dumping salvage or generated room-data. Preserve original room 23 handoff and all prior gates.

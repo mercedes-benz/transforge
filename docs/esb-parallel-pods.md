@@ -2,13 +2,17 @@
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Event bus and parallel AgentRun scaling
 
-Everything here is opt-in. A feature runs only when the project's `scaling` block enables it and the worker
-advertises the capability (see `src/engine/scaling.ts`). Defaults reproduce the existing behaviour.
+Every feature is on by default for every project (turbo): the schema defaults are `esb: true`, `sliceScheduler: dag`,
+`parityShards: 4`, `batchedRepair`, `buildCache` and `contextManifest`. A feature actually runs only when the worker
+advertises its capability variable (see `src/engine/scaling.ts`); those variables are the deployment-level kill switch.
+A project opts out of a feature by setting it to `false` (or `prefix`, or `parityShards: 1`) in its `scaling` block.
+A run freezes its effective scaling in `receipts/scaling.json` when it starts, so recovery, rewind and later env or project
+changes do not alter an in-flight run; a run prepared before that receipt existed keeps every feature off.
 PostgreSQL and DBOS stay authoritative; bus events are wake-up hints and an audit stream.
 
 ## DAG slice scheduler
 
-`scaling.sliceScheduler: dag` with `TF4_SCALING_DAG=1` on the worker replaces the adjacent-prefix fan-out in the
+`scaling.sliceScheduler: dag` (the default) with `TF4_SCALING_DAG=1` on the worker replaces the adjacent-prefix fan-out in the
 legacy draft with a ready set over the whole frozen slice list.
 
 - At the first uncommitted slice that is not covered by the current batch, the scheduler looks ahead
@@ -111,7 +115,7 @@ kubectl -n transforge4 patch deployment worker --patch-file infra/aks/worker-bui
 | `TF4_NATS_CA_FILE` | Optional TLS CA bundle. |
 | `TF4_NATS_REPLICAS` | JetStream stream replicas, 1-5. |
 | `TF4_NATS_LISTEN_ONLY` | `1` connects without JetStream (console). |
-| `TF4_SCALING_DAG`, `_PARITY_SHARDS`, `_BATCHED_REPAIR`, `_BUILD_CACHE`, `_CONTEXT_MANIFEST` | Worker capabilities; a feature also needs the project's `scaling` opt-in. |
+| `TF4_SCALING_DAG`, `_PARITY_SHARDS`, `_BATCHED_REPAIR`, `_BUILD_CACHE`, `_CONTEXT_MANIFEST` | Worker capabilities and kill switches; a feature runs unless its capability is unset or the project's `scaling` block opts out. |
 | `TF4_BUILD_CACHE_DIR` | Absolute directory of the content-addressed store. |
 | `TF4_VERIFY_BUILD_CACHE_SHARE`, `TF4_VERIFY_BUILD_CACHE_SECRET` | Azure Files share and Secret names for the read-only dependency mount. |
 
@@ -138,7 +142,8 @@ The `*.patch.yaml` files are partial objects. Merge each into the matching Deplo
 
 ## Sharded runtime parity
 
-`scaling.parityShards: N` with `TF4_SCALING_PARITY_SHARDS=1` (N up to 16).
+`scaling.parityShards: N` (default 4, up to 16) with `TF4_SCALING_PARITY_SHARDS=1`. The shard count is clamped to the number
+of distinct route groups, so fewer screens start fewer browser pods and one group uses one pod.
 
 - A screen's route group is the first segment of its target path (query stripped, `/` is `root`, restricted to
   `[a-z0-9-]`, at most 80 characters). Groups are packed greedily into `min(N, groups)` shards by screen count; ties are
@@ -193,7 +198,8 @@ Do the steps in order and observe between them. Nothing changes until step 6.
 5. Apply the build cache share, PV, Kyverno policy and `worker-build-cache.patch.yaml`.
 6. Enable capabilities on the worker (`TF4_SCALING_*`), raise `limits.maxParallelAgentRuns` in
    `TF4_EXECUTION_POLICY` (at most 32) and the cluster admission `agent_cap` to match.
-7. Opt projects in one at a time in `projects/<name>.yaml`:
+7. Every project now runs with these features once the capabilities are on. To opt a project out, set the feature in
+   `projects/<name>.yaml`; the block below lists the defaults:
 
    ```yaml
    scaling:
@@ -206,15 +212,16 @@ Do the steps in order and observe between them. Nothing changes until step 6.
      contextManifest: true
    ```
 
-8. Roll back by removing the project's `scaling` block or unsetting the capability variable. A bus outage needs no
+8. Roll back by opting the project out in its `scaling` block or unsetting the capability variable (runs already started keep
+   the scaling in their `receipts/scaling.json`). A bus outage needs no
    action: every wait falls back to polling and the database stays authoritative.
 
 | Project key | Worker capability | Effect | Default |
 | --- | --- | --- | --- |
-| `scaling.esb` | `TF4_ESB=nats` or `memory` | Publishes dispatch, done, verify, parity and repair hints | off |
-| `scaling.sliceScheduler: dag` | `TF4_SCALING_DAG=1` | Fans out non-adjacent independent slices | `prefix` |
+| `scaling.esb` | `TF4_ESB=nats` or `memory` | Publishes dispatch, done, verify, parity and repair hints | on |
+| `scaling.sliceScheduler: dag` | `TF4_SCALING_DAG=1` | Fans out non-adjacent independent slices | `dag` |
 | `scaling.maxParallelSlices` | `limits.maxParallelAgentRuns` | Caps a batch at the smaller of the two | policy limit |
-| `scaling.parityShards` | `TF4_SCALING_PARITY_SHARDS=1` | Splits target screen captures across browser pods | 1 |
-| `scaling.batchedRepair` | `TF4_SCALING_BATCHED_REPAIR=1` | Repairs failing route groups in one batch | off |
-| `scaling.buildCache` | `TF4_SCALING_BUILD_CACHE=1` and `TF4_BUILD_CACHE_DIR` | Reuses build outputs for identical inputs | off |
-| `scaling.contextManifest` | `TF4_SCALING_CONTEXT_MANIFEST=1` | Scoped OpenAPI and a digest-verified input manifest | off |
+| `scaling.parityShards` | `TF4_SCALING_PARITY_SHARDS=1` | Splits target screen captures across browser pods | 4 |
+| `scaling.batchedRepair` | `TF4_SCALING_BATCHED_REPAIR=1` | Repairs failing route groups in one batch | on |
+| `scaling.buildCache` | `TF4_SCALING_BUILD_CACHE=1` and `TF4_BUILD_CACHE_DIR` | Reuses build outputs for identical inputs | on |
+| `scaling.contextManifest` | `TF4_SCALING_CONTEXT_MANIFEST=1` | Scoped OpenAPI and a digest-verified input manifest | on |

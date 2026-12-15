@@ -13,7 +13,8 @@ configure_age_provisioner() {
 
 configure_tenant_catalog() {
   runtime_psql tf4_import < infra/postgres/50-tenant-catalog.sql
-  runtime_psql tf4_import -c 'GRANT USAGE ON SCHEMA public TO tf4_app; GRANT SELECT, INSERT ON public.tf4_projects, public.tf4_playbooks, public.tf4_playbook_revisions TO tf4_app;'
+  runtime_psql tf4_import < infra/postgres/60-project-parity-thresholds.sql
+  runtime_psql tf4_import -c 'GRANT USAGE ON SCHEMA public TO tf4_app; GRANT SELECT, INSERT ON public.tf4_projects, public.tf4_playbooks, public.tf4_playbook_revisions, public.tf4_project_parity_thresholds TO tf4_app;'
 }
 
 configure_runtime_database() {

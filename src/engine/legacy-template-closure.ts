@@ -27,7 +27,7 @@ export async function templateClosure(sourceRoot: string, starts: Iterable<strin
     const text = await readFile(full, "utf8").catch(() => "");
     for (const pattern of patterns) for (const match of text.matchAll(pattern)) {
       const name = match[1];
-      if (!name || !/^[\w.-]+$/.test(name)) continue;
+      if (!name || !(config.nameSeparator === "/" ? /^[\w./-]+$/ : /^[\w.-]+$/).test(name)) continue;
       const next = `${root}/${name.split(config.nameSeparator).join("/")}${config.templateExtension}`;
       if (inside(next) && !read.has(next)) queue.push(next);
     }

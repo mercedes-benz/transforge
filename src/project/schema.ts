@@ -14,6 +14,21 @@ import { screenPath } from "./parity-schema.ts";
 
 const path = z.string().min(1).max(500).refine(value => !value.split("/").some(part => part === ".." || part === "."), "no dot segments");
 /** Defines project Schema. */
+/** Audited per-project override of the minimum screen SSIM; the playbook default applies when absent. */
+export const parityThreshold = z.strictObject({ minSsim: z.number().min(0.5).max(1), by: z.string().min(1).max(128), at: z.iso.datetime() });
+
+/** Scaling features a project may switch off; every one defaults to on, subject to the worker's capability variables. */
+export const scalingSettings = z.strictObject({
+  esb: z.boolean().default(true),
+  sliceScheduler: z.enum(["prefix", "dag"]).default("dag"),
+  maxParallelSlices: z.int().min(1).max(32).optional(),
+  parityShards: z.int().min(1).max(16).default(4),
+  batchedRepair: z.boolean().default(true),
+  buildCache: z.boolean().default(true),
+  contextManifest: z.boolean().default(true),
+});
+export const turboScaling = scalingSettings.parse({});
+
 export const projectSchema = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
   oldApplicationUrl: z.string().url().max(500).optional(),
@@ -56,17 +71,10 @@ export const projectSchema = z.strictObject({
   }),
   target: z.strictObject({ repo: z.string().min(1), branch: z.string().min(1).default("main") }),
   salvage: z.strictObject({ sources: z.record(z.string(), z.array(path).min(1).max(200)) }),
-  scaling: z.strictObject({
-    esb: z.boolean().default(false),
-    sliceScheduler: z.enum(["prefix", "dag"]).default("prefix"),
-    maxParallelSlices: z.int().min(1).max(32).optional(),
-    parityShards: z.int().min(1).max(16).default(1),
-    batchedRepair: z.boolean().default(false),
-    buildCache: z.boolean().default(false),
-    contextManifest: z.boolean().default(false),
-  }).optional(),
+  scaling: scalingSettings.optional(),
   assetPolicy: z.enum(["original-recreation", "decoded-original"]).optional(),
   assetPolicyApproval: z.strictObject({ by: z.string().min(1), reason: z.string().min(1).max(500), at: z.string().optional() }).optional(),
+  parityThreshold: parityThreshold.optional(),
 }).refine(project => !project.legacyAuth || Boolean(project.oldApplicationUrl && project.sessionReadySelector &&
   (!project.launch || project.launch.operator.authMode === "interactive-novnc")), "Browser authentication requires a legacy URL and session-ready selector.")
   .refine(project => {

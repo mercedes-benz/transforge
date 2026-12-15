@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: EPL-2.0
 import { crawlClickNetworkPolicy } from "./legacy-replay-network.mjs";
 
-const pathFormat = /^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{1,399}$/;
+const pathFormat = /^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,399}$/;
 const sensitive = /(?:^|[/?_.&=-])(?:log|sign)[_-]?out(?:$|[/?_.&=-])|(?:[?&])(?:[^&=]*token|password|passwd|secret|credential|authorization|sessionid|jsessionid|api[_-]?key)=|;jsessionid=/i;
 const anchor = /^#[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 

@@ -11,7 +11,7 @@ SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO tf4_app', ns
 FROM pg_namespace WHERE nspname IN ('dbos', 'tf4_domain_graph') \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO tf4_app', relname)
 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
-  AND starts_with(relname, 'tf4_') AND relname NOT IN ('tf4_projects', 'tf4_playbooks', 'tf4_playbook_revisions') \gexec
+  AND starts_with(relname, 'tf4_') AND relname NOT IN ('tf4_projects', 'tf4_playbooks', 'tf4_playbook_revisions', 'tf4_project_parity_thresholds') \gexec
 SELECT 'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA dbos TO tf4_app'
 WHERE EXISTS (SELECT FROM pg_namespace WHERE nspname = 'dbos') \gexec
 COMMIT;

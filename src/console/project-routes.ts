@@ -13,6 +13,7 @@ import { canAct, type Identity } from "./auth.ts";
 import { detectStack, stackInput } from "./detect-stack.ts";
 import { getLegacyDecisions, legacyDecisionUpdate, saveLegacyDecisions } from "./legacy-decisions.ts";
 import { catalogProjects, createPlaybook, createProject, launchAgent, launchImageConfigured, launchProject, matchingLaunch, onboardingCatalog, permittedBaseline, permittedTarget, savePlaybook, saveProject } from "./onboarding.ts";
+import { parityThresholdRoute } from "./parity-threshold-route.ts";
 import { playbookRevisionRoute } from "./playbook-revision-route.ts";
 import { timeline, type catalog, type runRuntime } from "./runtime.ts";
 import { body, type JsonRouteResponse } from "./server-http.ts";
@@ -155,6 +156,8 @@ export async function projectRoutes(req: IncomingMessage, url: URL, user: Identi
   if (id && (req.method === "GET" || req.method === "POST")) return projectDecisions(req, url, user, id, deps);
   const revision = await playbookRevisionRoute(req, url, user, repo, env, allowedProject);
   if (revision) return revision;
+  const threshold = await parityThresholdRoute(req, url, user, env, allowedProject);
+  if (threshold) return threshold;
   if (url.pathname === "/api/catalog" && req.method === "GET")
     return [200, profiles.filter(profile => allowedProject(projectOwner(repo, profile.project, env.TF4_PROJECTS_DIR)))
       .map(({ id, label, projectName, playbookTitle }) => ({ id, label, projectName, playbookTitle }))];

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 const logout = /(?:^|[/?_.&=-])(?:log|sign)[_-]?out(?:$|[/?_.&=-])/i;
-const pathFormat = /^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{1,399}$/;
+const pathFormat = /^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/?-]{0,399}$/;
 const selectorFormat = /^#[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 
 function htmlHints(html, address, approved, selectors) {
@@ -35,7 +35,7 @@ export async function discoverLegacy(page, baseline, readOnlyPaths, marker, sele
   const origin = new URL(baseline).origin;
   const approved = new Set(readOnlyPaths.filter(value => !logout.test(decodeSafe(value)))
     .map(value => new URL(value, origin).href));
-  const queue = [baseline].filter(address => approved.has(address));
+  const queue = [...new Set([baseline, ...approved])].filter(address => approved.has(address));
   const seen = new Set(), pages = [];
   const report = () => progress({ discovered: seen.size + queue.length, visited: pages.length, frontier: queue.length, blockedMutations: 0 });
   report();

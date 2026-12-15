@@ -90,8 +90,8 @@ async function draftAttempt(replay: DraftReplay | undefined, stage: DraftStage, 
   if (throughCheckpoint > slices.length || stage.liveRecovery?.verifyRound !== undefined && throughCheckpoint !== slices.length)
     throw new Error("The recovered slice prefix is incomplete.");
   const dag = stage.scaling?.sliceScheduler === "dag";
-  const batchLimit = !replay && !stage.liveRecovery && !revision?.recorded && !checkpoint && !adaptiveBudget &&
-    process.env.TF4_WORKSPACE_TAKEOVER_FENCE !== "1" && stage.verifyContract && agent.runBatch && agent.batchCapacity ?
+  const batchLimit = !replay && !stage.liveRecovery && !revision?.recorded &&
+    process.env.TF4_WORKSPACE_TAKEOVER_FENCE !== "1" && (stage.verifyContract || checkpoint) && agent.runBatch && agent.batchCapacity ?
     dag ? stage.scaling!.maxParallelSlices : executionPolicy().limits.maxParallelAgentRuns : 1;
   const turnLimits = { perTurnRawTokens: budget };
   const context: DraftContext = { stage, agent, replay, runDir, target, ledger, budget, loop, plan, rules, architecture, review, checkpoint, revision, gate,

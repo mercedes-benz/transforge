@@ -10,6 +10,7 @@ import { graphEmbedder } from "../../modules/graph-domain-builder/embedding.ts";
 import { modelJobEmbedding } from "../agents/graph-embedding.ts";
 import { readLegacyDatabaseBaseline } from "../checks/legacy-schema-baseline.ts";
 import { legacyTorqueSchema } from "../checks/legacy-torque-schema.ts";
+import { legacySqlSchema } from "../checks/legacy-sql-schema.ts";
 import { legacyLaravelSchema } from "../checks/legacy-laravel-schema.ts";
 import { legacyNhibernateSchema } from "../checks/legacy-nhibernate-schema.ts";
 import { databaseUrlFromEnv } from "../esb/dbos.ts";
@@ -74,8 +75,9 @@ export async function recordLegacyPlan(runId: string, runDir: string, resolved: 
   const settings = resolved.project.legacyInventory;
   const { tracks, legacyInventory: adapter } = resolved.playbook;
   if ((!settings && !adapter) || !tracks) throw new Error("Remote conversion requires a deterministic inventory and track configuration.");
+  const sqlDialect = resolved.playbook.inventorySettings?.sqlDialect;
   const inventory = await readLegacyInventory(path.join(runDir, "source"), {
-    adapter,
+    adapter, sqlDialect,
     errorCode: settings ? new RegExp(`^${settings.errorCodePrefix}\\d{${settings.errorCodeDigits}}$`) : /(?!)/,
     fileExchangePaths: settings?.fileExchangeDirectories.length
       ? new RegExp(`(?:^|/)(?:${settings.fileExchangeDirectories.join("|")})(?:/|$)`, "i") : undefined,
@@ -96,9 +98,10 @@ export async function recordLegacyPlan(runId: string, runDir: string, resolved: 
     resolved.project.legacyDecisions?.exclusions.filter(item => unassigned.has(item.path)) ?? []);
   if (inventory.diagnostics) await writeJson(path.join(runDir, "inventory", "discovery-diagnostics.json"),
     { version: 1, counts: diagnosticCounts(inventory.diagnostics), diagnostics: inventory.diagnostics });
-  const inspectSchema = adapter === "laravel" ? legacyLaravelSchema : adapter === "dotnet" ? legacyNhibernateSchema : legacyTorqueSchema;
+  const inspectSchema = adapter === "laravel" ? legacyLaravelSchema : adapter === "dotnet" ? legacyNhibernateSchema :
+    adapter === "spring-mvc" ? legacySqlSchema : legacyTorqueSchema;
   const schema = await inspectSchema(path.join(runDir, "source"), entryPoints.sourceCommit,
-    inventory.files.map(file => file.path), inventory.nodes.filter(node => node.kind === "table").map(node => node.name));
+    inventory.files.map(file => file.path), inventory.nodes.filter(node => node.kind === "table").map(node => node.name), sqlDialect);
   await writeJson(path.join(runDir, "inventory", "schema-structure.json"), schema);
   const { metrics: decisions, baseline, exclusionCandidates, fileTracks } = await evaluateLegacyDecisions(
     inventory, schema, resolved.project.legacyDecisions, undefined, tracks);
@@ -147,7 +150,7 @@ export async function recordLegacyPlan(runId: string, runDir: string, resolved: 
   return { units: plan.units, tracks: plan.tracks, nodes, gates: decisions.gates, missingInputs: decisions.missingInputs,
     entryPoints, traceability, schema, expectedSeed: baseline?.expectedSeed, replay,
     readOnlyPaths: resolved.project.parityReadOnlyPaths ?? [], inventorySha256: frozenInventorySha256,
-    decisionReview: { metrics: decisions, exclusionCandidates, ...(fileTracks && { fileTracks }), scopeInventory: resolved.playbook.legacyDispatch ? undefined : {
+    decisionReview: { metrics: decisions, exclusionCandidates, ...(fileTracks && { fileTracks }), scopeInventory: {
       inventorySha256: frozenInventorySha256, entryPoints: [...entryPoints.actions, ...entryPoints.screens].map(({ unit }) => ({
         id: unit, name: names.get(unit) ?? unit,
       })), tables: inventory.nodes.filter(node => node.kind === "table").map(node => node.name).sort(),

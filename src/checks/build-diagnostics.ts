@@ -93,3 +93,15 @@ export function withModuleHints(rows: BuildDiagnostic[]): BuildDiagnostic[] {
   const [hint] = hints.values();
   return hint ? [...hinted, ...packageFiles.filter(file => !hinted.some(row => row.file === file)).map(file => ({ file, message: `Edit ${file} as described in the module-resolution diagnostic: ${hint.slice(0, hint.indexOf(" to web/package.json"))}.` }))] : hinted;
 }
+
+const platformModule = /Cannot find module '((?:@[\w.-]+\/)?[\w.-]*(?:linux|darwin|win32|android|freebsd|openharmony)[\w.-]*)'/;
+const nativeFile = /Cannot find module '(\.{1,2}\/[^'\s]*\.node)'/;
+
+/** Explains a native module or platform package that the web build could not load, which the candidate cannot fix. */
+export function nativeModuleMiss(log: string) {
+  const text = log.replace(ansi, "");
+  const name = platformModule.exec(text)?.[1];
+  if (name) return `The offline npm cache is missing the platform package ${name} needed by the web build; this is a verifier environment problem, not a candidate defect.`;
+  const file = nativeFile.exec(text)?.[1];
+  if (file) return `The web build could not load the native module ${file}; the offline npm cache is missing its platform package. This is a verifier environment problem, not a candidate defect.`;
+}

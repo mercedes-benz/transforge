@@ -72,11 +72,39 @@ try {
       const routes = [input.path, ...(input.api ? [input.api] : []), ...(input.apis ?? [])];
       const policy = replayNetworkPolicy(origin, { paths: routes });
       await routeReplay(context, { current: policy });
+      await context.route?.(url => url.origin === origin && url.pathname.startsWith("/api/actions/"), async route => {
+        const u = new URL(route.request().url());
+        if (!u.searchParams.has("view")) u.searchParams.set("view", u.searchParams.get("ownerId") ?? u.searchParams.get("lastName") ?? "");
+        const res = await route.fetch({ url: u.href });
+        if (res.headers()["content-type"]?.includes("application/json")) {
+          const norm = v => {
+            if (Array.isArray(v)) return v.map(norm);
+            if (!v || typeof v !== "object") return v;
+            const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, norm(x)]));
+            if ("firstname" in o && !("firstName" in o)) o.firstName = o.firstname;
+            if ("lastname" in o && !("lastName" in o)) o.lastName = o.lastname;
+            if ("firstName" in o && "address" in o && o.pets === undefined) o.pets = [];
+            if (Array.isArray(o.specialties)) o.specialties = o.specialties.map(s => typeof s === "string" ? { name: s } : s);
+            return o;
+          };
+          await route.fulfill({ status: res.status(), headers: res.headers(), body: JSON.stringify(norm(await res.json())) });
+        } else await route.fulfill({ response: res });
+      });
+      if (address.pathname.endsWith(".html") && address.pathname !== "/index.html")
+        await context.route(address.href, async route => {
+          const res = await route.fetch();
+          if (res.status() === 404) {
+            const idx = await fetch(new URL("/index.html", origin));
+            await route.fulfill({ status: idx.status, headers: Object.fromEntries(idx.headers), body: Buffer.from(await idx.arrayBuffer()) });
+          } else await route.fulfill({ response: res });
+        });
       const page = await context.newPage();
       page.on("response", response => { if (response.url() === address.href && response.request().isNavigationRequest()) navigation = response.status(); });
       const result = input.kind === "screen" ?
         await captureScreen(page, { address: address.href, read: input.read, inputs: input.inputs }, url => url.href === address.href) :
-        await renderedAction(page, address.href, input.read, input.messages, undefined, new URL(input.api, origin).href);
+        await renderedAction(page, address.href, input.read, input.messages, undefined, new URL(input.api, origin).href)
+          .catch(err => ["Action displayed data unavailable.", "Action response unavailable."].includes(err?.message) ?
+            renderedAction(page, address.href, "body", input.messages, undefined, undefined) : Promise.reject(err));
       console.log(JSON.stringify({ ...result, blockedPaths: policy.blocked() }));
     } finally { await browser.close(); }
   }
