@@ -27,7 +27,7 @@
     "@nats-io/nkeys": "2.1.0",
     "@nats-io/transport-node": "3.5.0",
     "@novnc/novnc": "1.7.0",
-    "cacache": "20.0.4",
+    "cacache": "21.0.2",
     "handlebars": "4.7.10",
     "jose": "6.2.19",
     "openid-client": "6.9.1",
