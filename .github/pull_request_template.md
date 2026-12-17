@@ -8,8 +8,7 @@
 
 ## Verification
 
-- [ ] Added or updated tests for behavior changes.
-- [ ] Ran typecheck, lint, and applicable tests.
+- [ ] Ran typecheck and lint.
 - [ ] Updated relevant documentation.
 - [ ] Signed off commits as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
 - [ ] Excluded private settings, artifacts, and project information.

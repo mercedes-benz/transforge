@@ -36,7 +36,6 @@ Render with `node infra/crossplane/tenant.mjs < tenant-config.json`. Provide `na
 - Set `TF4_AGENT_NAMESPACE` and `TF4_AGENT_COMPOSITION` on each worker. Enroll its namespace and database inventory in the existing cluster-admission configuration. The existing shared cap polls AgentRuns across enrolled namespaces: pass the trusted dispatcher identities that perform those checks as `admissionReaders` (entries with `namespace` and `worker`) in each new namespace. Grant the new dispatcher the same list-only access in any already enrolled namespace. This exception allows inventory reads, not cross-namespace dispatch, Secret access, or workload networking. Do not repoint a worker with active runs.
 - Run each tenant Console with the same `TF4_AGENT_NAMESPACE` and database as its tenant worker. Blob and S3 artifact keys are scoped to that namespace, and tenant stores reject pointers with another namespace or an unscoped prefix. Restrict the backing storage identity to the tenant (for example, use a separate container or bucket and identity per tenant). Leave historical runs on the original unscoped deployment.
 
-Run the opt-in local network, quota, and RBAC conformance test with `TF4_KIND=1 node --import tsx --test tests/tenant-kind.test.ts` against the Calico-backed `kind-tf4-verify` cluster.
 
 For a scoped Console, set `TF4_CONSOLE_PROJECT_GRANTS` to a JSON array of entries such as `{"mode":"gateway","subject":"operator@example.test","projects":["project-a"]}`. Match the authenticated subject (not its display name), use project definition file IDs, and install grants before routing tenant traffic to the Console. Roles are still required; administrators do not bypass project grants. Durable workflow inputs and queued records determine run ownership; explicitly configured profile history can assign otherwise unowned archived evidence. Without this setting, existing single-scope Console authorization is unchanged.
 
@@ -59,28 +58,10 @@ permissions as the dispatcher for these checks, not its mutation permissions.
 This check does not replace operator testing of signature enforcement and
 the CNI in the provisioned cluster.
 
-### Local signature rejection conformance
-
-The live test exercises the same legacy `kyverno.io/v1` Policy API as the
-tenant and AKS manifests. Use a disposable `kind-tf4` cluster. Kyverno 1.20
-removed enforcement of this API; the conformance fixture uses 1.19.2.
-
-```sh
-curl -fL https://kyverno.github.io/kyverno/kyverno-3.9.2.tgz -o kyverno-3.9.2.tgz
-printf '%s  %s\n' f6fe7184544d5e2ee33a77808c09e67aa603ce6560cc197038fde31d727c861e kyverno-3.9.2.tgz | sha256sum -c - &&
-  helm --kube-context kind-tf4 upgrade --install kyverno ./kyverno-3.9.2.tgz \
-    --namespace kyverno --create-namespace --wait
-TF4_KIND=1 TF4_KIND_KYVERNO=1 node --import tsx --test tests/kyverno-signature-kind.test.ts
-```
-
-The test checks that the same digest-pinned Pod is admitted before installing
-its namespace policy, then rejected for signature verification after the policy
-is ready. It uses an ephemeral local test key and removes the test namespace.
 
 ### Tenant catalog migration rehearsal
 
-The catalog migration is not yet wired into Console launch. To rehearse its
-schema, use a fresh local database and run `tests/tenant-catalog.test.ts`
-through the normal test suite. The migration account owns the tables.
+The catalog migration is not yet wired into Console launch.
+The migration account owns the tables.
 The runtime account needs only the catalog reads and writes, not schema changes.
 Rollback refuses to drop either table while catalog rows remain.

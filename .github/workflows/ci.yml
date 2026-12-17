@@ -15,15 +15,6 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412
-        env:
-          POSTGRES_USER: tf4
-          POSTGRES_PASSWORD: tf4-local-dev
-          POSTGRES_DB: tf4
-        ports: [54329:5432]
-        options: --health-cmd "pg_isready -U tf4 -d tf4" --health-interval 3s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,21 +24,13 @@ jobs:
           node-version: 22.23.5
           cache: npm
       - run: npm ci
-      - name: Check installed npm licenses and generate notices
+      - name: Check installed npm licenses and source dependency notices
         run: |
           npm run --silent notices:npm > "$RUNNER_TEMP/installed-npm-notices.txt"
           npm run --silent notices:npm -- --markdown > "$RUNNER_TEMP/THIRD-PARTY-NOTICES.md"
           diff -u THIRD-PARTY-NOTICES.md "$RUNNER_TEMP/THIRD-PARTY-NOTICES.md"
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
-        if: github.server_url != 'https://github.com' || hashFiles('tests/run-suite.ts') != ''
-      - name: Header check
-        if: github.server_url != 'https://github.com' || hashFiles('tests/license-headers.test.ts') != ''
-        run: node --import tsx --test tests/license-headers.test.ts
-      - name: Public reference scan
-        if: github.server_url != 'https://github.com' || hashFiles('tests/publication-scan.test.ts') != ''
-        run: node --import tsx --test tests/publication-scan.test.ts
 
   trivy:
     runs-on: ubuntu-24.04

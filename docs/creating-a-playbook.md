@@ -11,8 +11,8 @@
 3. Define candidate write scopes, build and serve commands, and verification
    scenarios. Record a vetted `foss-mapping.json` during enterprise planning.
    Do not treat a build, a diagram, or a generated test as proof of legacy parity.
-4. Run `npm run preflight -- --catalog`, then typecheck, lint, and the local
-   unit/integration gates. The offline catalog check validates definitions and
+4. Run `npm run preflight -- --catalog`, then typecheck and lint.
+   The offline catalog check validates definitions and
    Console metadata; it does not start agents or speak for the AKS worker preflight.
 
 ## Read-only browser baseline
@@ -32,8 +32,8 @@ are baseline observations, not candidate parity verdicts.
 For local development, install the Node, Docker, kind and Helm versions listed
 in the [README](../README.md). Start Compose PostgreSQL with
 `docker compose -f infra/compose.yaml up -d` and run `npm ci`. Bootstrap
-Crossplane with `bash infra/kind/up.sh` and build the fake and browser images
-before running `TF4_KIND=1 npm test`. Image builds and the first cluster bootstrap
+Crossplane with `bash infra/kind/up.sh` and build the fake and browser images.
+Image builds and the first cluster bootstrap
 can take longer than five minutes, depending on caches and network speed.
 
 - **Azure AI Foundry + AKS:** use the provisioning and operator validation in

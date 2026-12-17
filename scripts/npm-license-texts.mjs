@@ -32,7 +32,7 @@ export function checkLicenseTexts(root, installedExpressions = []) {
   for (const expression of [...new Set([...lockExpressions, ...installedExpressions])]) {
     const ids = typeof expression === "string" ? expression.split(/[\s()]+/).filter(id => id && id !== "OR" && id !== "AND") : [];
     if (!ids.length || ids.some(id => !texts.has(id))) {
-      throw new Error(`Missing full license text for npm license: ${JSON.stringify(expression)}`);
+      throw new Error(`Missing full license text for dependency license: ${JSON.stringify(expression)}`);
     }
   }
 }

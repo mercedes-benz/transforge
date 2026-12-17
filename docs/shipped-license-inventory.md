@@ -4,8 +4,8 @@
 
 After the usual Linux x64 `npm ci`, run
 `node scripts/shipped-license-inventory.mjs > shipped-license-inventory.json`.
-It verifies the reviewed EPL-2.0 license, the committed npm attribution against
-the installed lockfile packages, the [full npm license texts](../THIRD-PARTY-LICENSES.md),
+It verifies the reviewed EPL-2.0 license, the committed source dependency notices
+for root npm, the Vite/React template and kubectl, the [full license texts](../THIRD-PARTY-LICENSES.md),
 and the vendored font and terminal notices.
 It reports the tracked Dockerfiles, their pinned base and embedded images,
 known toolchain license declarations, and the original installation recipes.

@@ -49,7 +49,7 @@ legacy draft with a ready set over the whole frozen slice list.
   the backend key is `sha256(["backend", backend tree, builder image digest, Maven catalog digest])`. Tree ids come
   from `git rev-parse <sha>:<dir>`. Any difference in inputs is a miss and runs the full build.
 - A web hit restores `web/dist` and the recorded `npm ls` JSON before the build starts. The script skips `npm ci`,
-  `npm ls` and `npm run build` but still runs the entrypoint check, the web asset path check and the copy into the
+  the candidate frontend's dependency listing and build but still runs the entrypoint check, the web asset path check and the copy into the
   backend resources, and the dependency gate sees the cached tree for the byte-identical lockfile.
 - A backend hit restores `target/classes` (without the copied `static` resources) and `target/maven-status`. The script
   touches them so they are newer than the extracted sources, deletes `target/classes/static`, and Maven's incremental
@@ -157,8 +157,7 @@ of distinct route groups, so fewer screens start fewer browser pods and one grou
   manifest order. A capture or scoring error that is not a mismatch still aborts the round.
 - Strictness is unchanged. API and database checks and signing run only after every screen passed, and the screen
   evidence digest is computed over the screens in manifest order regardless of which shard finished first. The signing
-  payloads of the sharded and the sequential path are byte-identical for the same captures (see
-  `tests/parity-shards.test.ts`).
+  payloads of the sharded and the sequential path are byte-identical for the same captures.
 - Failures write `inventory/parity-diff/<screen>.json` per screen as before and
   `inventory/parity-diff/aggregate-<candidateSha>.json`:
   `{ version: 1, candidateSha, groups: [{ routeGroup, screens, diffSha256 }] }`, sorted by route group.

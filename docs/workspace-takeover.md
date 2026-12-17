@@ -81,7 +81,7 @@ project-admin [OIDC policy](console-authentication.md#project-workspace-administ
   that checkpoint, not supply a different one. If none exists, the run
   stays paused and the request records the unavailable reason.
 - The editor image is built from the digest-pinned Alpine base with ttyd
-  1.7.7-r0, [MIT licensed](../LICENSES/MIT.txt), and BusyBox `vi`. The
+  1.7.7-r0, [MIT licensed](../THIRD-PARTY-LICENSES.md#mit), and BusyBox `vi`. The
   historical ttyd advisory CVE-2021-34182 concerns 1.6.3. The upstream
   ttyd 1.7.7 container uses Ubuntu 20.04 and was not selected. To build the
   candidate, run `docker build -f images/workspace-editor/Dockerfile -t tf4/workspace-editor:local .`.
@@ -93,20 +93,6 @@ project-admin [OIDC policy](console-authentication.md#project-workspace-administ
   deny-by-default namespace. Resume closes the retained editor, reads the PVC
   through a read-only transfer Pod, and records the actor-bound archive and diff
   before waking the owning workflow. Transfer failures leave the run paused.
-- For local verification, `bash infra/kind/verify-up.sh` installs the AgentRun
-  composition in `tf4-verify` with its own `infra/kind/verify-state/runs` mount.
-  Set `KUBECONFIG=$HOME/.kube/tf4-verify`, `TF4_AGENT_KIND_CONTEXT=kind-tf4-verify`,
-  and `TF4_KIND_RUNS_DIR=$PWD/infra/kind/verify-state/runs` for the isolated
-  recovery test. Do not load the model-credential Secret into that cluster.
-- The browser fixture lives in `tests/fixtures/takeover-browser-kind.yaml`.
-  Apply it only to `kind-tf4-verify`, after loading the fake agent and the
-  local runtime and digest-pinned editor images. In the fixture namespace,
-  create the `browser-fixture` ConfigMap from `takeover-browser.ts` and the
-  `editor-image` ConfigMap with the local editor digest as its `image` value.
-  Port-forward 18307 and 18308 to the fixture Console Pod. Once the fake
-  AgentRun Pod is ready, run `takeover-browser.py` with local Playwright and
-  Chrome and set `TF4_VERIFY_SCREENSHOTS` to a persistent evidence directory.
-  The fixture logs the owning gate result and verifies the actor-bound events.
 
 ## Follow-up: model credential broker
 

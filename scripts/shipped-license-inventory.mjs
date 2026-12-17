@@ -98,7 +98,7 @@ function verifyNotices() {
     if (!marker.test(source(file)) || !/copyright/i.test(source(file))) throw new Error(`Invalid notice: ${file}`);
   }
   const generated = execFileSync(process.execPath, ["scripts/npm-notices.mjs", "--markdown"], { cwd: root, encoding: "utf8" });
-  if (generated !== source("THIRD-PARTY-NOTICES.md")) throw new Error("Root npm distribution notices are stale.");
+  if (generated !== source("THIRD-PARTY-NOTICES.md")) throw new Error("Source dependency notices are stale.");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

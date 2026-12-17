@@ -32,21 +32,23 @@ Use Node.js 22.23.5 (the CI version), npm, and Docker with Compose.
 The standard checks run locally without Azure or model credentials:
 
 ```bash
-docker compose -f infra/compose.yaml up -d      # Postgres 16 on 127.0.0.1:54329
 npm ci
-npm run typecheck && npm run lint && npm test
+npm run typecheck && npm run lint
 ```
 
-Install kind v0.33.0, kubectl, and Helm to exercise the Crossplane AgentRun
+The public source snapshot does not include the internal test suite.
+
+
+Install kind v0.33.0, kubectl, and Helm to run the Crossplane AgentRun
 API with the fake agent. Older kind releases may not load images into the
 pinned node because they do not support its containerd config version.
-This integration test does not use model credentials:
+This setup does not use model credentials:
 
 ```bash
 bash infra/kind/up.sh
 bash images/build.sh codex fake validator-browser controller-browser vnc
-TF4_KIND=1 npm test
 ```
+
 
 Use `npm run preflight -- --catalog` for an offline playbook configuration check.
 See [creating a playbook](docs/creating-a-playbook.md) for how to add a migration,

@@ -60,20 +60,41 @@ start Postgres. For changes to agent images, follow the
 [agent runtime build instructions](docs/agent-runtime.md#images-and-runtimes).
 
 Keep changes focused, document behavior and configuration changes, and run
-`npm run typecheck`, `npm run lint`, and `npm test` before submitting.
-Include a regression test for behavior changes. Keep private configuration,
+`npm run typecheck` and `npm run lint` before submitting.
+Keep private configuration,
 run artifacts, and project-specific data out of the repository.
 
 ### License metadata
 
 Use the existing SPDX header for new first-party files that support comments.
-Keep upstream copyright notices intact. When updating root npm dependencies,
+Keep upstream copyright notices intact. When updating either npm lockfile or the kubectl module,
 regenerate the [third-party notices](THIRD-PARTY-NOTICES.md) on Linux x64:
 
 ```sh
 npm ci --ignore-scripts
 npm run --silent notices:npm -- --markdown > THIRD-PARTY-NOTICES.md
 ```
+
+The Markdown covers all entries in the root and Vite/React playbook lockfiles,
+including dev and platform-specific packages, and the kubectl module graph.
+Linked modules are marked separately from graph-only modules. To refresh the
+checked-in evidence in `scripts/source-dependency-evidence.mjs`, install the Vite/React
+playbook packages with `npm ci --ignore-scripts --prefix playbooks/assets/npm/vite-react18`.
+From `infra/aks/kubectl`, collect `go mod download -json all` in a disposable copy
+(it can add checksums) and collect the linked IDs with:
+
+```sh
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go list -mod=readonly -deps \
+  -f '{{with .Module}}{{if not .Main}}{{.Path}}@{{.Version}}{{end}}{{end}}' . |
+  sed '/^$/d' | sort -u > linked.txt
+```
+
+Run `node scripts/refresh-source-dependency-evidence.mjs SPDX.json BOM-review.json
+Notices.txt modules.jsonseq linked.txt` from the repository root and review the
+output before replacing the evidence file. Use the SPDX and Notices exports and
+their matching BOM review JSON from the same scan. Local LICENSE/NOTICE evidence
+takes precedence over Black Duck origin copyright text. CI regenerates the
+notices without access to Black Duck.
 
 If a dependency introduces a new license, add its complete standard text to
 [Third-party license texts](THIRD-PARTY-LICENSES.md) and pin the SHA-256 of the

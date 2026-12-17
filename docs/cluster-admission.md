@@ -35,6 +35,3 @@ Runs that failed before recovery receipts were introduced, failures outside gene
 
 This uses the enqueue-only pattern and workflow-side preflight from #62, superseding its direct Console enqueue path in admission mode. The #61 namespace priority guard is not the cluster scheduler: ordering here is strict FIFO, with no additional priority class.
 
-## Local kind demonstration
-
-Run `bash tests/fixtures/cluster-admission-kind.sh` against the disposable `kind-tf4-verify` context. It starts three DBOS databases, three versioned fixture workers and the real Console. The first two projects reach PENDING and the third stays in the coordinator through replacement of both its Console and worker Pods. Forward the Console Pod's port 18306 and open `/?run=admission-three` to capture the waiting notice. Then run the script with `finish` to finish the first fixture run and confirm the third is automatically admitted.

@@ -1,26 +1,18 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
-import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
+import { copyrightLines, readEvidence } from "./dependency-license-evidence.mjs";
 import { exceptions } from "./npm-copyright-exceptions.mjs";
 import { checkLicenseTexts } from "./npm-license-texts.mjs";
+import { sourceDependencyNotices } from "./source-dependency-notices.mjs";
 
 const packagePath = /^(?:node_modules\/(?:@[\w.-]+\/)?[\w.-]+\/)*node_modules\/(?:@[\w.-]+\/)?[\w.-]+$/;
-const noticeFile = /^(?:copying|copyright|licen[sc]e|notice)(?:[._-]|$)/i;
-const readmeFile = /^readme(?:[._-]|$)/i;
 
 function json(path) {
   return JSON.parse(readFileSync(path, "utf8"));
-}
-
-function copyrightLines(text) {
-  return text.split(/\r?\n/).map(line => line.trim()).filter(line => {
-    const match = /^(?:[-*>]\s+)?(?:(?:[\w.-]+ )+(?=(?:copyright \(c\)|©))|[\w .&]+&\s+(?=©)|TypeScript port |Original code |Port to TypeScript )?(?:SPDX-FileCopyrightText:\s*|copyright(?=\s|[:©(])\s*:?\s*|©\s*)(?:\(c\)\s*)?(.+)$/i.exec(line);
-    return match && !/^(?:notices?\b|holders?\b|owners?\b|in (?:it|the)\b|law\b|and\b|is\b|to\b|or\b|license\b|statement\b|\(s\)|\[|<year>|\{)/i.test(match[1])
-      && /\p{L}/u.test(match[1]);
-  });
 }
 
 function packageDirectory(root, path, optional) {
@@ -38,21 +30,7 @@ function packageDirectory(root, path, optional) {
   return dir;
 }
 
-function readEvidence(dir) {
-  const names = readdirSync(dir).sort().filter(name =>
-    (noticeFile.test(name) || readmeFile.test(name)) && lstatSync(join(dir, name)).isFile());
-  const evidence = names.map(name => [name, readFileSync(join(dir, name), "utf8")]);
-  const notices = evidence.filter(([name]) => noticeFile.test(name));
-  const readmes = evidence.filter(([name]) => readmeFile.test(name)).flatMap(([name, text]) => {
-    const section = /(?:^|\n)#{1,6}\s+licen[sc]e\b[^\n]*\n([\s\S]*?)(?=\n#{1,6}\s|$)/i.exec(text)?.[1]?.trim();
-    if (!notices.length && section) return [[name + " (License section)", section]];
-    const lines = copyrightLines(text);
-    return lines.length ? [[name + " (copyright excerpts)", lines.join("\n")]] : [];
-  });
-  return [...notices, ...readmes];
-}
-
-function collectEntries(source, allowed = exceptions) {
+function collectEntries(source, allowed = exceptions, installedScope = false) {
   const root = realpathSync(source);
   const lock = json(join(root, "package-lock.json"));
   if (![2, 3].includes(lock.lockfileVersion) || !lock.packages || typeof lock.packages !== "object") {
@@ -62,6 +40,9 @@ function collectEntries(source, allowed = exceptions) {
   const errors = new Set();
   for (const [path, record] of Object.entries(lock.packages)) {
     if (!path) continue;
+    if (installedScope && record.optional &&
+        [[record.os, "linux"], [record.cpu, "x64"], [record.libc, "glibc"]].some(([list, value]) =>
+          list?.includes("!" + value) || (list?.some(item => !item.startsWith("!")) && !list.includes(value)))) continue;
     const dir = packageDirectory(root, path, record.optional === true);
     if (!dir) continue;
     const manifest = join(dir, "package.json");
@@ -102,20 +83,24 @@ export function collectNotices(source, allowed = exceptions) {
 function markdown(notices) {
   const cell = text => text.replace(/[&<>`|\\]/g, character => `&#${character.charCodeAt(0)};`);
   return [
-    "<!-- Generated npm dependency notices; see CONTRIBUTING.md for regeneration. -->",
+    "<!-- Generated source dependency notices; see CONTRIBUTING.md for regeneration. -->",
     "<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Merce" +
       "des-Benz Research and Development India Private Limited -->",
     "<!-- SPDX-License-Identifier: EPL-2.0 -->",
     "# Third-party notices",
     "",
-    "License and copyright evidence for root npm packages installed on Linux x64. Other",
-    "platforms and distributions may include different packages. See",
-    "[Third-party license texts](THIRD-PARTY-LICENSES.md) for the full standard terms.",
-    "Run `npm run --silent notices:npm` for the evidence shipped with each installed package.",
+    "License and copyright evidence for the root npm lockfile, the Vite/React",
+    "playbook lockfile, and the kubectl Go module. Platform-specific and development",
+    "dependencies are included because their definitions ship in the source archive;",
+    "they are not necessarily installed or linked into a release artifact.",
+    "See [Third-party license texts](THIRD-PARTY-LICENSES.md) for the full standard terms",
+    "and the [shipped license inventory](docs/shipped-license-inventory.md) for separate",
+    "image and vendored component evidence.",
     "",
-    "| Package | License | Copyright evidence |",
-    "| --- | --- | --- |",
-    ...notices.map(({ id, declared, copyright }) => `| ${cell(id)} | ${cell(declared)} | ${copyright.map(cell).join("<br>")} |`),
+    "| Package | License | Source scope | Copyright evidence |",
+    "| --- | --- | --- | --- |",
+    ...notices.map(({ id, declared, scopes, copyright }) =>
+      `| ${cell(id)} | ${cell(declared)} | ${scopes.map(cell).join("<br>")} | ${copyright.map(cell).join("<br>")} |`),
     "",
   ].join("\n");
 }
@@ -123,11 +108,13 @@ function markdown(notices) {
 if (process.argv[1] && relative(resolve(process.argv[1]), fileURLToPath(import.meta.url)) === "") {
   try {
     const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-    const notices = collectEntries(root);
+    const full = process.argv[2] === "--markdown";
+    const installed = collectEntries(root, exceptions, full);
+    const notices = full ? sourceDependencyNotices(root, installed) : installed;
     checkLicenseTexts(root, notices.map(({ declared }) => declared));
-    process.stdout.write(process.argv[2] === "--markdown" ? markdown(notices) :
+    process.stdout.write(full ? markdown(notices) :
       `License notices for installed npm dependencies\n\n${notices.map(({ entry }) => entry).join("\n\n")}\n`);
-    process.stderr.write(`Checked license and copyright evidence for ${notices.length} npm package versions.\n`);
+    process.stderr.write(`Checked license and copyright evidence for ${notices.length} ${full ? "source dependency" : "npm package"} versions.\n`);
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;

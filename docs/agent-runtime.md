@@ -66,4 +66,3 @@ This setting uses direct shell function tools rather than freeform Code Mode
 or `apply_patch`. Omit it to keep the CLI's stock tool configuration.
 
 ## Tests
-`npm test` runs unit tests. `TF4_KIND=1 npm test` runs the full salvage→gate→convert→validate loop with every turn executed by the fake image via Crossplane. `TF4_LIVE=1 npm test` adds a live codex-image smoke test (300k raw-token cap).

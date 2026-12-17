@@ -2,9 +2,12 @@
 <!-- SPDX-License-Identifier: EPL-2.0 -->
 # Third-party license texts
 
-Standard license texts referenced by the root npm lockfile. These texts are from
+Standard license texts referenced by the source dependency notices. These texts are from
 [SPDX License List Data v3.26.0](https://github.com/spdx/license-list-data/tree/8a04f0303d95c4f932210b118588c662665bd383/text).
 Package-specific copyright statements and evidence are in [Third-party notices](THIRD-PARTY-NOTICES.md).
+Black Duck's “Expat License” for `github.com/fxamacker/cbor/v2@v2.9.1` maps to
+the [MIT text](#mit): the module's LICENSE contains the same terms with its own
+copyright statement, not the Expat project's attribution.
 
 ## 0BSD
 

@@ -43,11 +43,6 @@ network, a loopback API binding, and its own kubeconfig
 (`~/.kube/tf4-verify` by default). It does not mount the dev-local runs
 directory or change the existing cluster's networking. Crossplane 2.4.4
 and its Kubernetes provider are installed separately from dev-local.
-Verify policy enforcement before executing any candidate there:
-
-```sh
-TF4_VERIFY_KIND=1 ./node_modules/.bin/tsx --test tests/verify-isolation-kind.test.ts
-```
 
 The enterprise builder defaults to verification kind. For the opt-in Azure
 path, see [AKS candidate verification](aks-candidate-verification.md). The first
@@ -62,9 +57,7 @@ manifest digests and `TF4_VERIFY_MAVEN_MIRROR` to the trusted, reachable Maven
 mirror's IPv4 URL. The build only allows egress to that address and port. npm
 installation is offline; builds requiring an uncached npm dependency fail
 closed. The Console worker and CLI record the immutable candidate image in
-`receipts/image-build/<candidate-sha>.json`. Use `TF4_VERIFY_BUILD=1` with the
-same settings to run `tests/verify-image-kind.test.ts` and
-`tests/enterprise-build-kind.test.ts`.
+`receipts/image-build/<candidate-sha>.json`.
 
 ASP.NET Core candidates (playbook `dotnet-to-aspnet-core-react`) use the same
 packager image plus a .NET builder built from `images/agent-verify-builder-dotnet`.
@@ -132,8 +125,7 @@ then starts the pinned candidate with a restricted application role and
 Flyway disabled in the application. It checks the Spring Actuator health,
 readiness, and liveness endpoints, an actual database connection, and the
 database snapshot before and after startup. Receipts are stored under
-`receipts/deployment`. Run the isolated fixture with `TF4_VERIFY_DEPLOY=1`
-and `tests/verify-deployment-kind.test.ts`.
+`receipts/deployment`.
 
 Enterprise runs checkpoint the source inventory, then wait for the NFR
 contract and **Operator decisions**. The run shows which file exclusions,
@@ -218,9 +210,7 @@ API request for an action to count as covered. The DB-diff verifier additionally
 requires the selected snapshot Secret, `TF4_VERIFY_SNAPSHOT_NAMESPACE`,
 `TF4_VERIFY_SNAPSHOT_ENDPOINT` (IPv4), and per-action approvals. The
 optional `TF4_VERIFY_SNAPSHOT_PORT` defaults to 5432. An interrupted mutation
-dispatch cannot be retried for the same run, candidate, and action. Use
-`TF4_VERIFY_REPLAY_LIVE=1` with `tests/verify-runtime-replay-kind.test.ts`
-to exercise the synthetic endpoints, TLS snapshot verifier, and signed receipts.
+dispatch cannot be retried for the same run, candidate, and action.
 
 ### Console authentication
 

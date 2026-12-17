@@ -15,7 +15,6 @@
     "typecheck": "tsc --noEmit",
     "preflight": "tsx src/checks/preflight.ts",
     "lint": "eslint .",
-    "test": "tsx tests/run-suite.ts",
     "tf4": "tsx src/cli.ts"
   },
   "dependencies": {
