@@ -1,0 +1,10 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+{{#> layouts/generation-slice}}
+{{#if cachedDependencies}}
+{{> partials/maven-catalog}}
+POM-only entries are for parents and BOMs. Prefer libraries whose full closure is cached; pin compatible cached transitives in dependencyManagement if needed.
+{{/if}}
+{{/layouts/generation-slice}}

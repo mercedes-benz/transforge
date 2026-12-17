@@ -1,0 +1,32 @@
+# Configures assets composition.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: agentassets-configmap
+spec:
+  compositeTypeRef: { apiVersion: tf4.transforge.io/v1alpha1, kind: AgentAssets }
+  mode: Pipeline
+  pipeline:
+    - step: render-configmap
+      functionRef: { name: function-patch-and-transform }
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: assets
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: { name: in-cluster, kind: ProviderConfig }
+                forProvider:
+                  manifest:
+                    apiVersion: v1
+                    kind: ConfigMap
+                    metadata: { namespace: tf4 }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.namespace, toFieldPath: spec.forProvider.manifest.metadata.namespace }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.data, toFieldPath: spec.forProvider.manifest.data }

@@ -1,0 +1,129 @@
+# Maps .NET Framework packages, assembly references and Razor UI libraries to ASP.NET Core 10 and React replacements.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+- match: { kind: package, prefix: System.Web.Mvc }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.Mvc }
+  reason: Implement MVC controller actions as ASP.NET Core API controllers consumed by the React UI.
+- match: { kind: package, prefix: Microsoft.AspNet.Mvc }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.Mvc }
+  reason: Implement MVC controller actions as ASP.NET Core API controllers consumed by the React UI.
+- match: { kind: package, prefix: System.Web.Http }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.Mvc }
+  reason: Implement Web API 2 actions as ASP.NET Core API controllers.
+- match: { kind: package, prefix: Microsoft.AspNet.WebApi }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.Mvc }
+  reason: Implement Web API 2 actions as ASP.NET Core API controllers.
+- match: { kind: package, prefix: System.ServiceModel }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.Mvc }
+  reason: Expose WCF operations as REST endpoints; use Grpc.AspNetCore only where a reviewed binary contract requires it.
+- match: { kind: package, prefix: Microsoft.Owin }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore }
+  reason: Replace the OWIN pipeline with ASP.NET Core middleware.
+- match: { kind: package, prefix: Microsoft.Owin.Security }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.Authentication.JwtBearer }
+  reason: Validate bearer tokens with ASP.NET Core JWT authentication instead of OWIN middleware.
+- match: { kind: package, prefix: Microsoft.AspNet.Identity }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.Authentication.JwtBearer }
+  reason: Delegate identity to the corporate issuer and validate bearer tokens in ASP.NET Core.
+- match: { kind: package, prefix: Quartz }
+  disposition: { mode: replace-with, replacement: Microsoft.Extensions.Hosting }
+  reason: Run Quartz.NET jobs as hosted BackgroundService workers; use Hangfire.Core only when the reviewed schedule needs persistent, retryable job storage.
+- match: { kind: package, prefix: NHibernate }
+  disposition: { mode: replace-with, replacement: Npgsql.EntityFrameworkCore.PostgreSQL }
+  reason: Map NHibernate entities to EF Core on the Npgsql provider; use Dapper where the mapping keeps explicit SQL.
+- match: { kind: package, prefix: FluentNHibernate }
+  disposition: { mode: replace-with, replacement: Npgsql.EntityFrameworkCore.PostgreSQL }
+  reason: Map NHibernate entities to EF Core on the Npgsql provider; use Dapper where the mapping keeps explicit SQL.
+- match: { kind: package, prefix: EntityFramework }
+  disposition: { mode: replace-with, replacement: Npgsql.EntityFrameworkCore.PostgreSQL }
+  reason: Port Entity Framework 6 models to EF Core on the Npgsql provider.
+- match: { kind: package, prefix: Dapper }
+  disposition: { mode: keep }
+  reason: Dapper supports .NET 10; keep explicit parameterized SQL on an Npgsql connection.
+- match: { kind: package, prefix: Oracle.ManagedDataAccess }
+  disposition: { mode: replace-with, replacement: Npgsql }
+  reason: Move the Oracle schema to PostgreSQL and use the Npgsql provider.
+- match: { kind: package, prefix: Oracle.DataAccess }
+  disposition: { mode: replace-with, replacement: Npgsql }
+  reason: Move the Oracle schema to PostgreSQL and use the Npgsql provider.
+- match: { kind: package, prefix: System.Data.OracleClient }
+  disposition: { mode: replace-with, replacement: Npgsql }
+  reason: Move the Oracle schema to PostgreSQL and use the Npgsql provider.
+- match: { kind: package, prefix: System.Data.SqlClient }
+  disposition: { mode: replace-with, replacement: Npgsql }
+  reason: Move the SQL Server schema to PostgreSQL and use the Npgsql provider.
+- match: { kind: package, prefix: Microsoft.Data.SqlClient }
+  disposition: { mode: replace-with, replacement: Npgsql }
+  reason: Move the SQL Server schema to PostgreSQL and use the Npgsql provider.
+- match: { kind: package, prefix: Newtonsoft.Json }
+  disposition: { mode: replace-with, replacement: System.Text.Json }
+  reason: Use the System.Text.Json serializer built into ASP.NET Core.
+- match: { kind: package, prefix: log4net }
+  disposition: { mode: replace-with, replacement: Microsoft.Extensions.Logging }
+  reason: Use the built-in ASP.NET Core logging abstractions.
+- match: { kind: package, prefix: NLog }
+  disposition: { mode: replace-with, replacement: Microsoft.Extensions.Logging }
+  reason: Use the built-in ASP.NET Core logging abstractions.
+- match: { kind: package, prefix: Serilog }
+  disposition: { mode: replace-with, replacement: Microsoft.Extensions.Logging }
+  reason: Use the built-in ASP.NET Core logging abstractions.
+- match: { kind: package, prefix: Autofac }
+  disposition: { mode: replace-with, replacement: Microsoft.Extensions.DependencyInjection }
+  reason: Use the built-in ASP.NET Core dependency injection container.
+- match: { kind: package, prefix: Unity }
+  disposition: { mode: replace-with, replacement: Microsoft.Extensions.DependencyInjection }
+  reason: Use the built-in ASP.NET Core dependency injection container.
+- match: { kind: package, prefix: Ninject }
+  disposition: { mode: replace-with, replacement: Microsoft.Extensions.DependencyInjection }
+  reason: Use the built-in ASP.NET Core dependency injection container.
+- match: { kind: package, prefix: AutoMapper }
+  disposition: { mode: drop }
+  reason: Current AutoMapper releases are commercially licensed; map DTOs explicitly.
+- match: { kind: package, prefix: Microsoft.AspNet.SignalR }
+  disposition: { mode: replace-with, replacement: Microsoft.AspNetCore.SignalR }
+  reason: Port SignalR hubs to ASP.NET Core SignalR.
+- match: { kind: package, prefix: Microsoft.AspNet.Web.Optimization }
+  disposition: { mode: drop }
+  reason: The npm web build replaces server-side bundling and minification.
+- match: { kind: package, prefix: WebGrease }
+  disposition: { mode: drop }
+  reason: The npm web build replaces server-side bundling and minification.
+- match: { kind: package, prefix: Antlr }
+  disposition: { mode: drop }
+  reason: Transitive dependency of the legacy bundling pipeline.
+- match: { kind: package, prefix: Modernizr }
+  disposition: { mode: drop }
+  reason: The React target supports only current browsers and needs no feature-detection shim.
+- match: { kind: package, prefix: Microsoft.CodeDom.Providers.DotNetCompilerPlatform }
+  disposition: { mode: drop }
+  reason: Runtime Razor compilation is not used by the React target.
+- match: { kind: package, prefix: jQuery }
+  disposition: { mode: replace-with, replacement: react }
+  reason: Recreate DOM behavior and client validation in React components.
+- match: { kind: package, prefix: Microsoft.jQuery.Unobtrusive }
+  disposition: { mode: replace-with, replacement: react }
+  reason: Recreate DataAnnotations-driven client validation in React components.
+- match: { kind: package, prefix: Kendo.Mvc }
+  disposition: { mode: replace-with, replacement: "@tanstack/react-table" }
+  reason: Kendo UI is commercially licensed; recreate grids and widgets with FOSS React components.
+- match: { kind: package, prefix: Telerik.UI.for.AspNet.Mvc5 }
+  disposition: { mode: replace-with, replacement: "@tanstack/react-table" }
+  reason: Kendo UI is commercially licensed; recreate grids and widgets with FOSS React components.
+- match: { kind: package, prefix: ui.KendoUI }
+  disposition: { mode: replace-with, replacement: "@tanstack/react-table" }
+  reason: Kendo UI is commercially licensed; recreate grids and widgets with FOSS React components.
+- match: { kind: package, prefix: ui.SemanticUI }
+  disposition: { mode: replace-with, replacement: semantic-ui-react }
+  reason: Recreate Semantic UI markup with the MIT-licensed React bindings.
+- match: { kind: package, prefix: ui.Bootstrap }
+  disposition: { mode: replace-with, replacement: bootstrap }
+  reason: Keep Bootstrap styling through the npm package in the React build.
+- match: { kind: package, prefix: bootstrap }
+  disposition: { mode: replace-with, replacement: bootstrap }
+  reason: Keep Bootstrap styling through the npm package in the React build.
+- match: { kind: package, prefix: ui.AngularJS }
+  disposition: { mode: replace-with, replacement: react }
+  reason: AngularJS is end-of-life; recreate its bindings and controllers as React components.
+- match: { kind: package, prefix: AngularJS }
+  disposition: { mode: replace-with, replacement: react }
+  reason: AngularJS is end-of-life; recreate its bindings and controllers as React components.

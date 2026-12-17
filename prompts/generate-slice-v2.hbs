@@ -1,0 +1,17 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+{{#> layouts/generation-slice}}
+{{#if cachedDependencies}}
+{{> partials/maven-catalog}}
+POM-only entries are for parents and BOMs. Prefer libraries whose full closure is cached; pin compatible cached transitives in dependencyManagement if needed.
+{{/if}}
+{{/layouts/generation-slice}}
+
+Before returning:
+- Check that every change belongs to a cited unit and stays within the assigned files.
+- Check exact paths, routes and exports against the packet. Do not run the verifier yourself.
+- If a required behavior has no supporting citation, stop that unit and report the missing evidence instead of guessing.
+
+Example: If the packet shows the successful route but not the denied response, report the missing denial evidence rather than choosing a status code.

@@ -1,0 +1,24 @@
+# Configures verify provider.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata: { name: tf4-verifier-kubernetes }
+spec:
+  serviceAccountTemplate:
+    metadata: { name: tf4-verifier-kubernetes }
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              args: ["--poll=3s", "--sync=1m"]
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata: { name: tf4-verifier-kubernetes }
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-kubernetes@sha256:19bac959b88d49fee4f1b2cc76a085210a4663aff04a9d1a307ac7339e2ae82a
+  runtimeConfigRef: { name: tf4-verifier-kubernetes }

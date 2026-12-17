@@ -1,0 +1,70 @@
+# Configures grid dev local.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: transforgegrid-dev-local
+  labels: { tf4.transforge.io/grid: dev-local }
+spec:
+  compositeTypeRef: { apiVersion: tf4.transforge.io/v1alpha1, kind: TransforgeGrid }
+  mode: Pipeline
+  pipeline:
+    - step: dbos-scaler
+      functionRef: { name: function-patch-and-transform }
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: scaler-auth
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: { name: in-cluster, kind: ProviderConfig }
+                forProvider:
+                  manifest:
+                    apiVersion: keda.sh/v1alpha1
+                    kind: TriggerAuthentication
+                    metadata: {}
+                    spec:
+                      secretTargetRef:
+                        - { parameter: connection, name: placeholder, key: connection }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.namespace, toFieldPath: spec.forProvider.manifest.metadata.namespace }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.scalerSecret, toFieldPath: "spec.forProvider.manifest.spec.secretTargetRef[0].name" }
+          - name: queue-scaler
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: { name: in-cluster, kind: ProviderConfig }
+                forProvider:
+                  manifest:
+                    apiVersion: keda.sh/v1alpha1
+                    kind: ScaledObject
+                    metadata: {}
+                    spec:
+                      scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: placeholder }
+                      minReplicaCount: 1
+                      maxReplicaCount: 4
+                      pollingInterval: 15
+                      advanced:
+                        horizontalPodAutoscalerConfig:
+                          behavior:
+                            scaleDown:
+                              selectPolicy: Disabled
+                      triggers:
+                        - type: postgresql
+                          metadata:
+                            query: >-
+                              SELECT count(*) FROM dbos.workflow_status
+                              WHERE queue_name = 'tf4-runs' AND status = 'ENQUEUED'
+                            targetQueryValue: "1"
+                          authenticationRef: { name: placeholder }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.namespace, toFieldPath: spec.forProvider.manifest.metadata.namespace }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.workerDeployment, toFieldPath: spec.forProvider.manifest.spec.scaleTargetRef.name }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: "spec.forProvider.manifest.spec.triggers[0].authenticationRef.name" }

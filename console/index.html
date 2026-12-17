@@ -1,0 +1,180 @@
+<!doctype html>
+<!-- Provides the console page shell. -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-License-Identifier: EPL-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f9fa">
+  <title>TransForge 4 Console</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/portfolio.css">
+  <script type="module" src="/console.mjs"></script>
+</head>
+<body>
+  <main class="login-screen" id="login">
+    <section class="login-card">
+      <div class="brand"><img class="brand-mark" src="/assets/transforge-mark.svg" alt=""><strong>TransForge</strong><span class="version">4.0</span></div>
+      <h1>Workspace access</h1>
+      <p id="login-status" role="status">Checking workspace access…</p>
+      <a class="sign-in" id="sign-in" href="/api/auth/login" hidden>Sign in with SSO</a>
+    </section>
+  </main>
+  <div class="app-shell" id="workspace" hidden>
+    <aside class="sidebar" id="workspace-navigation" aria-label="Workspace navigation">
+      <a class="brand" href="/"><img class="brand-mark" src="/assets/transforge-mark.svg" alt=""><strong>TransForge</strong><span class="version">4.0</span></a>
+      <nav id="home-navigation" class="workspace-links" aria-label="Workspace">
+        <a href="/" aria-current="page">Home</a><button id="open-launcher" type="button" hidden>New project / run</button>
+      </nav>
+      <section id="project-navigation" hidden>
+        <nav class="workspace-links" aria-label="Project"><a id="project-details-link">Project details</a></nav>
+        <nav id="step-rail" aria-label="Workflow steps"></nav>
+        <nav class="workspace-links" aria-label="Results"><a id="project-results-link" hidden>Results</a></nav>
+      </section>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar">
+        <details class="header-menu" id="notifications-menu">
+          <summary aria-label="Notifications (0)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg><span class="notification-count" aria-hidden="true" hidden></span></summary>
+          <section id="run-notifications" class="header-menu-panel" aria-label="Notification history"></section>
+        </details>
+        <div id="telemetry-pills" aria-label="Run telemetry"></div>
+        <details class="header-menu" id="capacity-menu">
+          <summary>Capacity</summary>
+          <section class="header-menu-panel" aria-label="Cluster capacity"><p>Checking capacity…</p></section>
+        </details>
+        <details class="header-menu" id="user-menu">
+          <summary aria-label="User account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></summary>
+          <div class="header-menu-panel"><strong id="account-name"></strong><button id="open-readiness" type="button" hidden>Setup &amp; Readiness</button><button id="sign-out" type="button" hidden>Logout</button></div>
+        </details>
+      </header>
+      <main class="workspace">
+      <nav id="project-crumb" class="breadcrumbs" aria-label="Breadcrumb" hidden></nav>
+      <div class="heading">
+        <div><p class="eyebrow" id="workflow-kind">Run detail</p><h1 id="run-title" tabindex="-1">Run overview</h1></div>
+      </div>
+      <p id="notice" role="status">Loading runs…</p>
+      <p id="project-meta" class="muted" hidden></p>
+      <div id="project-run-controls" hidden><label>Recorded run <select id="active-run"><option value="">No run selected</option></select></label><button id="new-project-run" type="button" hidden>New run</button></div>
+      <section id="portfolio" aria-labelledby="run-title" hidden></section>
+      <nav id="project-stepper" aria-label="Workflow steps" hidden></nav>
+      <section id="project-status" aria-label="Run status" hidden></section>
+      <section id="project-results" aria-labelledby="run-title" hidden><div id="telemetry-content"></div></section>
+      <div class="run-layout" id="run-layout" hidden>
+        <div id="detail"></div>
+        <aside id="run-inspector" aria-label="Run evidence and logs"></aside>
+      </div>
+      </main>
+    </div>
+  </div>
+  <dialog class="launcher" id="readiness" aria-labelledby="readiness-title">
+    <form id="readiness-form">
+      <header><h2 id="readiness-title">Setup &amp; Readiness</h2><button type="button" id="close-readiness">Close</button></header>
+      <p class="muted">Check project settings and the latest verified worker results without changing the deployment.</p>
+      <label>Project ID<input name="project" required maxlength="40" pattern="[a-z][a-z0-9\-]{0,39}"></label>
+      <button type="submit">Check readiness</button>
+      <p id="readiness-status" role="status"></p>
+      <ul id="readiness-checks"></ul>
+    </form>
+  </dialog>
+  <dialog class="launcher" id="launcher" aria-labelledby="launcher-title">
+    <form id="launch-form">
+      <header><div><p class="eyebrow">Workspace setup</p><h2 id="launcher-title">New Project / Run</h2></div>
+        <button type="button" id="close-launcher" aria-label="Close launcher">Close</button>
+      </header>
+      <p class="muted">Choose a versioned project and playbook, or define a new project.</p>
+      <label>Project<select name="project" required></select></label>
+      <div id="new-project-fields" hidden>
+        <label>Project name<input name="name" pattern="[a-z][a-z0-9\-]{0,39}" maxlength="40" placeholder="my-project"></label>
+        <label>Project kind<select name="kind"><option value="conversion">Conversion</option><option value="twin">Twin generation</option></select></label>
+        <label>Legacy authentication profile<select name="legacyAuth"><option value="">Use project defaults</option><option value="sso">SSO (interactive noVNC)</option><option value="form">Form (approved Secret or Key Vault reference)</option></select></label>
+        <label id="form-auth-field" hidden>Browser credential Secret name or versioned Key Vault reference<input name="formSecretName" maxlength="253"></label>
+        <label id="sso-auth-field" hidden>Session-ready selector<input name="sessionReadySelector" maxlength="200"></label>
+        <label>Project YAML definition<textarea name="definition" rows="5" maxlength="16000" placeholder="Include source.commit and salvage.sources. For interactive parity supply reviewed parityReadOnlyPaths. For conversion form login include sessionForm.path."></textarea></label>
+      </div>
+      <label>Playbook<select name="playbook" required></select></label>
+      <fieldset id="playbook-revision" hidden><legend>Project playbook revision</legend>
+        <p data-revision-digests hidden>
+          Current revision <span data-playbook-revision></span>: <code data-current-digest></code><br>
+          Available bundled revision <span data-available-revision></span>: <code data-available-digest></code>
+        </p>
+        <button type="button" data-adopt-playbook hidden>Adopt bundled playbook revision</button>
+        <output aria-live="polite"></output>
+      </fieldset>
+      <fieldset id="parity-threshold" hidden><legend>Screen parity threshold</legend>
+        <p>Playbook default minimum SSIM: <span data-playbook-minssim></span>. Project value: <span data-project-minssim></span>. <span data-parity-set-by></span></p>
+        <label>Minimum SSIM for new runs (0.5 to 1)<input data-parity-minssim type="number" min="0.5" max="1" step="0.01"></label>
+        <button type="button" data-save-parity-threshold>Save threshold</button>
+        <button type="button" data-reset-parity-threshold>Reset to playbook default</button>
+        <output aria-live="polite"></output>
+      </fieldset>
+      <label>Source Repo / Artifact URI<input name="source" maxlength="500" placeholder="https://… or a staged repository"></label>
+      <label>Fingerprint files (ZIP, manifest, or test files)<input name="fingerprintFiles" type="file" multiple></label>
+      <output id="stack-recommendation" role="status"></output>
+      <fieldset id="operator-settings"><legend>Conversion settings</legend>
+        <label>Target Repo<input name="target" type="url" maxlength="500" placeholder="https://…"></label>
+        <label>Auth Mode<select name="authMode"><option value="none">None</option><option value="interactive-novnc">Interactive noVNC Login</option></select></label>
+        <label>Session Timeout Pattern<input name="sessionTimeoutPattern" maxlength="120"></label>
+        <label>Keepalive Ping (mins)<input name="keepaliveMinutes" type="number" min="1" max="60" value="4"></label>
+        <label>Crawl page limit<input name="crawlPageLimit" type="number" min="1" max="2000" value="2000" required></label>
+        <label>Compute Profile<select name="computeProfile"></select></label>
+        <p id="compute-notice" class="muted"></p>
+        <label>Embedding Model<select name="embeddingModel"><option value="text-embedding-3-large">text-embedding-3-large</option></select></label>
+        <label>Per-Turn Token Budget (e.g. 150000, 600000, 1000000)<input name="perTurnRawTokens" type="number" min="50000" max="5000000" step="50000" value="1000000"></label>
+        <label>Per-Run Token Budget<input name="perRunRawTokens" type="number" min="100000" max="500000000" step="1000000" value="150000000"></label>
+        <label>Max Wave / Repair Iterations<input name="maxConvertIterations" type="number" min="1" max="20" value="6"></label>
+        <label>Max Parallel Slices<input name="maxParallelSlices" type="number" min="1" max="32" value="8"></label>
+      </fieldset>
+      <label>Legacy App URL<input name="oldApplicationUrl" type="url" required maxlength="500" placeholder="http://localhost:18300"></label>
+      <fieldset data-legacy-decisions hidden><legend>Legacy operator decisions</legend>
+        <div data-file-exclusion-candidates hidden>
+          <label>Unassigned paths in the selected run<select name="exclusionCandidate"></select></label>
+          <button name="reviewExclusion" type="button">Add path for review</button>
+          <p class="muted">Classification does not exclude a file. Enter a reason for each exclusion.</p>
+        </div>
+        <label>File exclusions (path, reason; tab-separated)<textarea name="fileExclusions" rows="3"></textarea></label>
+        <label data-file-track-review hidden>Proposed file tracks (path, track ID; tab-separated). Review or edit before submitting.
+          Remove rows for paths you explicitly exclude. Unmatched paths are not prefilled.
+          <span data-file-track-options></span><textarea name="fileTrackAssignments" rows="8"></textarea></label>
+        <label data-module-scope hidden>Module scope (optional JSON). Select entry-point IDs, tables, and supporting files; explain what is deferred.
+          <textarea name="moduleScope" rows="8"></textarea></label>
+        <label>Library decisions (ID, keep/drop/out-of-scope/replace-with, replacement or blank, reason; tab-separated)<textarea name="libraryDecisions" rows="3"></textarea></label>
+        <label>FOSS mapping (JSON; no credentials). For each reviewed drop, enter disposition "drop", your rationale, and operatorAcknowledged: true.
+          <textarea name="fossMapping" rows="3" maxlength="1000000"></textarea></label>
+        <label>Production schedule artifact path<input name="schedulePath" maxlength="500"></label>
+        <label>Production schedule SHA-256<input name="scheduleDigest" maxlength="64"></label>
+        <label>Database access<select name="databaseMode"><option value="not-configured">Not configured</option><option value="seed">Seed fixture</option><option value="secret-ref">Read-only corporate snapshot Secret</option></select></label>
+        <label>Seed path or Kubernetes Secret name (never enter credentials)<input name="databaseReference" maxlength="500"></label>
+        <label>Sanitized legacy export path (required for row parity)<input name="sanitizedExportPath" maxlength="500"></label>
+        <label>Sanitized legacy export SHA-256 (required for row parity)<input name="sanitizedExportDigest" maxlength="64" pattern="[0-9a-f]{64}"></label>
+        <button name="saveLegacyDecisions" type="button">Save legacy decisions</button>
+        <output aria-live="polite"></output>
+      </fieldset>
+      <label>Agent Runtime<select name="agentId" required></select></label>
+      <div class="launcher-models">
+        <label>Generation Model<select name="primary" required></select></label>
+        <label>Validation Model<select name="secondary" required></select></label>
+      </div>
+      <fieldset><legend>Modes</legend>
+        <label><input type="checkbox" name="sameLookAndFeel" checked>Same Look &amp; Feel (Visual &amp; UI Parity)</label>
+        <label><input type="checkbox" name="salvageAndDomainGraph" checked>Run Salvage &amp; Domain Graph (AGE + pgvector)</label>
+        <label><input type="checkbox" name="strictTwinParity" checked>Strict Twin Parity Gate</label>
+        <div id="legacy-unavailable-setting" hidden>
+          <label><input type="checkbox" name="legacyUnavailable">Legacy runtime unavailable (build and validate target; no promotion)</label>
+          <label id="legacy-unavailable-reason" hidden>Reason (do not enter credentials)<input name="legacyUnavailableReason" maxlength="240"></label>
+        </div>
+        <label id="source-only-setting" hidden><input type="checkbox" name="sourceOnly">Source-only (parity deferred; unverified candidate branch only)</label>
+        <label id="defer-parity-setting" hidden><input type="checkbox" name="deferParity">Convert now, parity later (keep candidate private in this run)</label>
+        <div id="live-replay-setting" hidden>
+          <label><input type="checkbox" name="liveReplay" aria-describedby="live-replay-notice">Live replay for interactive enterprise conversion</label>
+          <p class="muted" id="live-replay-notice"></p>
+        </div>
+      </fieldset>
+      <p id="launch-notice" role="status"></p>
+      <footer><button id="start-run" type="submit">Start run</button></footer>
+    </form>
+  </dialog>
+</body>
+</html>

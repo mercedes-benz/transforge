@@ -1,0 +1,25 @@
+{{! SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited }}
+{{! SPDX-License-Identifier: EPL-2.0 }}
+# {{title}}
+{{scope}}
+{{#if slice}}
+{{slice}}
+{{/if}}
+{{#if pins}}
+Use these exact project dependency versions wherever applicable:
+{{#each pins}}
+- {{name}}: {{version}}
+{{/each}}
+{{/if}}
+{{#if contract}}
+Honor this runtime contract exactly. Bind each environment variable with a literal Spring-style placeholder in configFile, create each named table in the SQL migrations, and render each test ID as a literal data-testid attribute on its corresponding workflow control:
+{{contract}}
+{{/if}}
+Write only into these top-level directories: {{outputs}}.
+{{#if slice}}
+Prior slice output, if any, is read-only at /work/input/prior.
+{{/if}}
+Pinned source inputs (read-only):
+{{#each files}}
+- /work/input/source/{{this}}
+{{/each}}

@@ -1,0 +1,19 @@
+# Adds non-agent gate Job permissions for the separate twin worker identity.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: tf4-twin-gate-jobs}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [tf4.transforge.io]
+    resources: [agentruns]
+    verbs: [create, get, patch, delete, list]
+  - apiGroups: [tf4.transforge.io]
+    resources: [agentassets]
+    verbs: [create, get, patch]

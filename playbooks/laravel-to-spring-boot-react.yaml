@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+id: laravel-to-spring-boot-react
+targetStack: { java: 21, springBoot: "4.0.10", react: "18.3.1" }
+title: Laravel to Spring Boot, React and PostgreSQL
+skills: [api-wiring, dependency-pinning]
+parityEngines: [spider, stagehand, jmeter]
+interactiveParity: { inventory: source-contract, minSsim: 0.98, remoteOnly: true }
+legacyInventory: laravel
+layoutContext:
+  templateRoot: resources/views
+  templateExtension: .blade.php
+  nameSeparator: "."
+  references:
+    - '\bview\(\s*[\x27"]([\w.-]+)[\x27"]'
+    - '@extends\(\s*[\x27"]([\w.-]+)[\x27"]'
+    - '@include\(\s*[\x27"]([\w.-]+)[\x27"]'
+    - '@includeIf\(\s*[\x27"]([\w.-]+)[\x27"]'
+    - '@includeWhen\([^,]+,\s*[\x27"]([\w.-]+)[\x27"]'
+    - '@component\(\s*[\x27"]([\w.-]+)[\x27"]'
+    - '@each\(\s*[\x27"]([\w.-]+)[\x27"]'
+tracks:
+  - { id: db, archetype: data-migration, globs: ["database/**"] }
+  - { id: backend, archetype: api, dependsOn: [db], globs: ["app/**", "routes/**", "bootstrap/app.php", "public/index.php", "dev/api/requests/**", "dev/api/responses/**"] }
+  - { id: web, archetype: ui, dependsOn: [backend], globs: ["resources/views/**", "resources/js/**", "resources/sass/**", "resources/icons/**/*.svg", "public/*.gif", "public/*.ico", "public/*.jpeg", "public/*.jpg", "public/*.png", "public/*.svg", "public/*.webp"] }
+  - { id: shared, archetype: shared, globs: ["lang/**"] }
+salvage:
+  categories:
+    - id: source-contract
+      kind: graph
+      output: salvaged/source_contract.json
+      prompt: >-
+        Inventory PHP route definitions, middleware, controllers, Eloquent models, migrations, Blade templates, and Composer packages. Preserve MySQL decimal, collation, temporal, and null semantics when moving to PostgreSQL.
+        Produce a connected evidence graph with file and line citations. Identify dependencies
+        for the operator's legacy-to-FOSS mapping and mark unsupported features explicitly.
+        For parity, cite each business slice with data.kind "business-slice" and link it by "has-screen"
+        to cited screen nodes with data.kind "screen", legacyPath, candidatePath, read (CSS selector)
+        and inputs (synthetic selector/value pairs or an empty array). Use only project-reviewed
+        read-only paths supported by source citations. Never invent evidence or classify a write as a read.
+      check: graph
+convert:
+  slices:
+    - id: target-application
+      scope: >-
+        Generate Spring Boot, React and PostgreSQL under backend/ and web/. Follow the
+        vetted foss-mapping.json and freeze external API, database and UI contracts before
+        implementing. Supply a web/build.mjs that runs Maven and npm build gates (passing
+        --jsx react to tsc and producing non-empty CSS/JS assets with relative asset paths)
+        and a web/serve.mjs that serves the built application for verification.
+      consumes: [source-contract]
+      writeScopes: ["backend/**", "web/**"]
+      scenarios: [application-entry]
+validate:
+  build: { cmd: node, args: ["web/build.mjs"] }
+  serve: { cmd: node, args: ["web/serve.mjs"], port: 18302 }
+  scenarios:
+    - id: application-entry
+      steps:
+        - expect: [{ selector: main, attr: data-application-ready, equals: "true" }]
+loop: { maxConvertIterations: 6, stagnationWindow: 3 }
+budgets: { perTurnRawTokens: 1000000, perRunRawTokens: 100000000, slicePlanningTokens: 150000 }
+assetPolicy: { default: original-recreation }

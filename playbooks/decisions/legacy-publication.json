@@ -1,0 +1,28 @@
+{
+  "contentType": "application/vnd.gorules.decision",
+  "nodes": [
+    { "id": "input", "name": "Legacy gate metrics", "type": "inputNode", "position": { "x": 0, "y": 0 } },
+    { "id": "gate", "name": "Enterprise publication gate", "type": "decisionTableNode", "position": { "x": 250, "y": 0 },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          { "id": "planned", "name": "Planned units", "field": "planned" },
+          { "id": "ready", "name": "Missing unit contexts", "field": "planned - contextReady" },
+          { "id": "missing", "name": "Missing gates", "field": "missing" },
+          { "id": "failed", "name": "Failing gates", "field": "failed" },
+          { "id": "inputs", "name": "Missing operator inputs", "field": "inputGaps" }
+        ],
+        "outputs": [{ "id": "allow", "name": "Allow", "field": "allow" }],
+        "rules": [
+          { "_id": "allow", "planned": "> 0", "ready": "0", "missing": "0", "failed": "0", "inputs": "0", "allow": "true" },
+          { "_id": "deny", "planned": "", "ready": "", "missing": "", "failed": "", "inputs": "", "allow": "false" }
+        ]
+      }
+    },
+    { "id": "output", "name": "Publication decision", "type": "outputNode", "position": { "x": 500, "y": 0 } }
+  ],
+  "edges": [
+    { "id": "input-gate", "type": "edge", "sourceId": "input", "targetId": "gate" },
+    { "id": "gate-output", "type": "edge", "sourceId": "gate", "targetId": "output" }
+  ]
+}

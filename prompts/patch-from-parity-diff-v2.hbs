@@ -1,0 +1,13 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+{{#> layouts/repair-iteration}}
+
+Before returning:
+- Check that each change addresses a reported failure and preserves locked behavior and write scope.
+- Report what changed and which findings remain; do not claim a verifier pass.
+- If a finding needs a locked change or the cited evidence is insufficient, stop that repair and report the blocker instead of guessing.
+
+Example: If the verifier reports an unwired guard but the predicate bindings are not in the evidence, report which bindings are missing rather than replacing the guard.
+{{/layouts/repair-iteration}}

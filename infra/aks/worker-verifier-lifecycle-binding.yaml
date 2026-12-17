@@ -1,0 +1,9 @@
+# Opts the worker into guarded namespace lifecycle after the admission guard is ready.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: tf4-worker-verifier-namespaces}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tf4-verifier-namespace-lifecycle}
+subjects:
+  - {kind: ServiceAccount, name: tf4-worker, namespace: transforge4}

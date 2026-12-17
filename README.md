@@ -1,31 +1,108 @@
-<!-- SPDX-License-Identifier: MIT -->
-# My Project
+<!-- Documents the project. -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited -->
+<!-- SPDX-License-Identifier: EPL-2.0 -->
+# TransForge 4
 
-## Intended Usage
+[![License: EPL-2.0](https://img.shields.io/badge/license-EPL--2.0-blue.svg)](LICENSE)
+[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-green.svg)](https://nodejs.org/)
 
-⚠️ //TODO// Describe your example! Eg: This project is made for cooking the best Tiramisu. It works best with high quality ingredients and the best tools. Please describe your project as accurately and concisely as possible to help others understand your use case.
+A minimal **salvage → convert → validate** loop. An agent (Codex CLI) decodes assets and rules from a pinned legacy source into cited JSON, an independent deterministic check verifies every citation and PNG, the owner approves the assets, then slices are converted in the target repo and validated in a real browser.
 
-## Installation
+## Features
 
-⚠️ //TODO// Add your information and describe how the project can be used.
+- Reproducible source snapshots, cited evidence, and explicit owner gates.
+- Durable workflows backed by Postgres and DBOS Transact.
+- Crossplane-managed agents and independent browser validation.
+- External project definitions through `TF4_PROJECTS_DIR`, separate from the reusable core.
+
+## Layering rule
+- **Core (`src/`)**: generic mechanics only. No game, language or project names.
+- **Playbook (`playbooks/*.yaml`)**: technology knowledge: salvage categories (kind, prompt, output), convert slices, validation scenarios, loop and budgets.
+- **Project data (`projects/*.yaml`)**: project facts: source repo + pinned commit, target repo, per-category source file lists, asset policy and its approval.
+
+## ESB: DBOS Transact
+The run is one durable DBOS workflow; every stage is a journaled step and owner gates use `send`/`recv`. We chose DBOS because it is a library (no orchestration cluster), steps survive crashes and resume without re-running finished work, and its only dependency is Postgres. The engine uses the `Esb` interface in `src/esb/`, so another engine could be swapped in.
+
+## Agent runtime
+Agents run only as Docker containers managed by Crossplane on a local kind cluster (`docs/agent-runtime.md`). `tf4 run` refuses to start without the `kind-tf4` context and the AgentRun API.
+
+## Quick start
+
+Use Node.js 22.23.5 (the CI version), npm, and Docker with Compose.
+The standard checks run locally without Azure or model credentials:
+
+```bash
+npm ci
+npm run typecheck && npm run lint
+```
+
+The public source snapshot does not include the internal test suite.
+
+
+Install kind v0.33.0, kubectl, and Helm to run the Crossplane AgentRun
+API with the fake agent. Older kind releases may not load images into the
+pinned node because they do not support its containerd config version.
+This setup does not use model credentials:
+
+```bash
+bash infra/kind/up.sh
+bash images/build.sh codex fake validator-browser controller-browser vnc
+```
+
+
+Use `npm run preflight -- --catalog` for an offline playbook configuration check.
+See [creating a playbook](docs/creating-a-playbook.md) for how to add a migration,
+configure Console branding, and choose local or managed services.
+
+For a conversion with a real model, configure the local credentials
+before creating the runtime Secret:
+
+```bash
+cp .env.local.example .env.local                # CODEX_API_KEY, CODEX_BASE_URL, CODEX_MODEL (never committed)
+# Edit .env.local with your model provider settings.
+bash infra/kind/secret.sh                       # K8s Secret tf4-llm from .env.local
+# Set TF4_DATABASE_URL to the connection URL for your local Compose database.
+npx tf4 run path/to/project.yaml --playbook path/to/playbook.yaml
+```
+
+Use `npx tf4 status RUN_ID` and, after reviewing the assets, `npx tf4 approve
+RUN_ID assets --by operator --reason "Reviewed the asset evidence"`.
+Replace `RUN_ID` with the ID returned by the run. Set `TF4_LIVE=1` only when
+you intend to run tests against a real model provider.
+
+Artifacts land in `runs/<id>/` (salvaged data, `contact-sheet.html`, validation screenshots, per-turn token receipts, a per-run `codex-home`).
+
+The runtime image scan in CI blocks all Critical findings and all High findings
+with a fix. Only High findings in Debian packages without a published fix are
+report-only; High findings in other components and secret findings still block.
+
+## Documentation
+
+- [Agent runtime](docs/agent-runtime.md)
+- [Console](docs/console.md)
+- [Terraform validation](infra/terraform/README.md)
 
 ## Contributing
 
-We welcome any contributions.
-If you want to contribute to this project, please read the [contributing guide](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+For private vulnerability reporting, see [SECURITY.md](SECURITY.md).
 
 ## Code of Conduct
 
-Please read our [Code of Conduct](https://github.com/Daimler/daimler-foss/blob/master/CODE_OF_CONDUCT.md) as it is our base for interaction.
+See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-This project is licensed under the [MIT LICENSE](LICENSE).
+TransForge 4 is licensed under the [Eclipse Public License 2.0](LICENSE).
+See [Third-party notices](THIRD-PARTY-NOTICES.md) for the installed root npm
+dependency notices.
 
 ## Provider Information
 
-Please visit <https://mbition.io/en/home/index.html> for information on the provider.
+Provider: Mercedes-Benz Research and Development India Private Limited.
+See the [provider imprint](https://www.mbrdi.co.in/#/contact-us) and
+[maintainer contact information](MAINTAINERS.md).
 
-Notice: Before you use the program in productive use, please take all necessary precautions,
-e.g. testing and verifying the program with regard to your specific use.
-The program was tested solely for our own use cases, which might differ from yours.
+## Notice
+
+Source code has been tested solely for our own use cases, which might differ from yours.

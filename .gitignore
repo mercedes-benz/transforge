@@ -1,0 +1,14 @@
+# Configures ignored files.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+node_modules
+runs
+.env
+.env.*
+*.log
+!.env.local.example
+infra/kind/ca/
+images/ca/
+*.local
+*.local.*
+!*.local.example

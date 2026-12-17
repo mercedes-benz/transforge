@@ -1,0 +1,55 @@
+{
+  "name": "transforge4",
+  "version": "1.0.0",
+  "private": true,
+  "license": "EPL-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "tf4": "./bin/tf4.mjs"
+  },
+  "scripts": {
+    "notices:npm": "node scripts/npm-notices.mjs",
+    "typecheck": "tsc --noEmit",
+    "preflight": "tsx src/checks/preflight.ts",
+    "lint": "eslint .",
+    "tf4": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1175.0",
+    "@azure/identity": "4.14.1",
+    "@azure/storage-blob": "12.34.0",
+    "@dbos-inc/dbos-sdk": "5.7.0",
+    "@gorules/zen-engine": "2.1.12",
+    "@nats-io/jetstream": "3.5.0",
+    "@nats-io/nkeys": "2.1.0",
+    "@nats-io/transport-node": "3.5.0",
+    "@novnc/novnc": "1.7.0",
+    "cacache": "20.0.4",
+    "handlebars": "4.7.10",
+    "jose": "6.2.19",
+    "openid-client": "6.9.1",
+    "pg": "8.23.1",
+    "pngjs": "7.0.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "cacache": {
+      "glob": "15.0.2"
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/cacache": "20.0.1",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "@types/pngjs": "6.0.5",
+    "eslint": "10.16.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

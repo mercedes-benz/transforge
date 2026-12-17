@@ -1,0 +1,89 @@
+# Restricts the verifier worker to disposable namespaces and provisions namespace-local workload access.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: tf4-worker-verifier-namespaces}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, DELETE]
+        resources: [namespaces]
+        scope: Cluster
+  matchConditions:
+    - name: tf4-worker
+      expression: request.userInfo.username == "system:serviceaccount:transforge4:tf4-worker"
+  variables:
+    - name: verifierNamespace
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+  validations:
+    - expression: >-
+        variables.verifierNamespace.metadata.name.matches('^tf4-verify-[a-f0-9]{16}$') &&
+        has(variables.verifierNamespace.metadata.labels) &&
+        'tf4-verify' in variables.verifierNamespace.metadata.labels &&
+        variables.verifierNamespace.metadata.labels['tf4-verify'] == 'true' &&
+        ('pod-security.kubernetes.io/enforce' in variables.verifierNamespace.metadata.labels) &&
+        variables.verifierNamespace.metadata.labels['pod-security.kubernetes.io/enforce'] == 'restricted'
+      message: The worker may only create or delete restricted, labelled verifier namespaces.
+    - expression: >-
+        request.operation != 'CREATE' ||
+        variables.verifierNamespace.metadata.labels.all(k, k in
+        ['tf4-verify', 'pod-security.kubernetes.io/enforce', 'kubernetes.io/metadata.name'])
+      message: The worker may not set additional namespace labels.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: tf4-worker-verifier-namespaces}
+spec:
+  policyName: tf4-worker-verifier-namespaces
+  validationActions: [Deny]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: tf4-verifier-namespace-lifecycle}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [create, delete, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: tf4-verifier-workload}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create, get]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    resourceNames: [tf4-verifier-worker]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tf4-kyverno-verifier-binding
+  labels:
+    rbac.kyverno.io/aggregate-to-background-controller: "true"
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create, get]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [tf4-verifier-workload]
+    verbs: [bind]

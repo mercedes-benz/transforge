@@ -1,0 +1,12 @@
+# Template for an access-controlled, versioned Azure Blob Terraform backend.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+terraform {
+  backend "azurerm" {
+    use_azuread_auth     = true
+    resource_group_name  = "<state-resource-group>"
+    storage_account_name = "<state-storage-account>"
+    container_name       = "<state-container>"
+    key                  = "tf4.tfstate"
+  }
+}

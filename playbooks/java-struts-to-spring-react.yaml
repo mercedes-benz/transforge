@@ -1,0 +1,125 @@
+# Configures java struts to spring react.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+id: java-struts-to-spring-react
+targetStack: { java: 21, springBoot: "4.0.10", react: "18.3.1" }
+title: Java Struts to Spring Boot and React
+skills: [source-fidelity-v2, java-migration, dependency-pinning, api-wiring, verification-evidence, escalation]
+spec:
+  svfPdf:
+    nfr: print-reports
+    protocol: svf-pdf-v1
+    endpoint: /v1/render
+  nfrSchema:
+    - id: role-matrix
+      category: Roles & UI
+      label: Role-Based UI & Access Matrix
+      defaultMode: provide
+      twinModule: twin-iam-keycloak
+      verifier: role-matrix
+      card: { icon: identity, title: SSO & RBAC Identity, subtitle: "Struts role-based access → bearer JWT validation and UI access matrix", liveLabel: "Corporate issuer, JWKS, audience and role matrix", mockLabel: "Keycloak :18301" }
+      required: true
+    - id: file-exchange
+      category: Files & Reports
+      label: External File Exchange (Axway MFT + S3)
+      defaultMode: assume
+      defaultSpec: Axway MFT transfers files through S3.
+      twinModule: sftp-axway-mock
+      card: { icon: transfer, title: External MFT (Axway / JARC), subtitle: "Legacy file exchange → Axway MFT and S3", liveLabel: "Axway endpoint and transfer requirements", mockLabel: "SFTP + Shift-JIS fixture" }
+      banLegacyLibs: [hulft]
+      required: true
+    - id: object-storage
+      category: Files & Reports
+      label: Object Storage (S3)
+      defaultMode: twin-mock
+      twinModule: minio-s3
+      required: true
+      card: { icon: storage, title: Object Storage (S3), subtitle: "Exchange files use an S3-compatible target bucket", liveLabel: "S3 bucket URI and requirements", mockLabel: "Local S3 filesystem mock" }
+    - id: print-reports
+      category: Files & Reports
+      label: Print/PDF Report Engine (SVF)
+      defaultMode: assume
+      defaultSpec: Retain SVF in a Linux container.
+      twinModule: headless-pdf
+      banLegacyLibs: [jasperreports]
+      card: { icon: report, title: Print & Report Engine, subtitle: "Legacy print/PDF views → SVF runtime", liveLabel: "SVF endpoint and print requirements", mockLabel: "Headless PDF fixture (report fidelity deferred)" }
+      required: true
+    - id: encoding
+      category: Files & Reports
+      label: Character Encoding
+      defaultMode: assume
+      defaultSpec: Use UTF-8 internally and preserve Shift-JIS at the JARC import/export boundary.
+      verifier: shift-jis-adapter
+      card: { icon: transfer, title: Character Encoding, subtitle: "Shift-JIS JARC boundary → internal UTF-8", liveLabel: "Encoding requirements", mockLabel: "Assumed: Shift-JIS JARC adapter" }
+      required: true
+    - id: production-calendar
+      category: Batch & Calendar
+      label: Production Batch Cron & Japanese Working-Day Calendar
+      card: { icon: clock, title: Batch & Cron Scheduler, subtitle: "Production batch schedule and Japanese working-day calendar", liveLabel: "Cron expression and working-day calendar", mockLabel: "Assumed: 02:00 JST + Virtual Clock" }
+      defaultMode: assume
+      defaultSpec: "02:00 JST (Spring @Scheduled cron: 0 0 2 * * *, Asia/Tokyo); invoke the same restartable JdbcTemplate job path with the JP-calendar virtual-clock fixture nfr_virtual_clock.json. Not a verified production calendar."
+      assumedTwinModule: virtual-clock
+      required: true
+    - id: database-baseline
+      category: Data & Migration
+      label: Database & Seed Baseline
+      card: { icon: database, title: Database & Seed Baseline, subtitle: "Torque table maps and SQL → PostgreSQL", liveLabel: "Read-only Kubernetes Secret name (never credentials)", mockLabel: "Assumed: generated seed, not legacy data" }
+      defaultMode: assume
+      defaultSpec: "Generated seed data from the Torque contract; not legacy data and not evidence of corporate row parity."
+      assumedTwinModule: generated-seed-db
+      required: true
+    - id: notifications
+      category: Notifications
+      label: SMTP Notifications
+      defaultMode: provide
+      twinModule: mailpit-smtp
+      banLegacyLibs: [spring-boot-starter-mail]
+      card: { icon: mail, title: Email Notifications, subtitle: "Legacy server SMTP → PaaS SMTP relay", liveLabel: "SMTP relay hostname and requirements", mockLabel: "Mailpit (container SMTP port 1025)" }
+      required: true
+interactiveParity: { inventory: business-inventory, minSsim: 0.98 }
+legacyDispatch:
+  strategy: struts-selector-evidence
+  proofs: { dispatchMethod: dispatchMethod, commandExecutor: CmdExecuter, commandMethod: perform, pdfMode: PRINT_PDF, lockMethod: canModification, tableRead: doSelect }
+  tags:
+    - { name: "exhtml:button", pathAttribute: kinoId, methodAttribute: name, parameter: method }
+    - { name: "exhtml:imgButton", pathAttribute: kinoId, methodAttribute: name, parameter: method }
+    - { name: "exhtml:cancelBtn", pathAttribute: kinoId, methodAttribute: name, parameter: method }
+    - { name: "exhtml:downloadBtn", pathAttribute: kinoId, methodAttribute: name, parameter: method }
+    - { name: "exhtml:ImgPopUp", pathAttribute: kinoId, methodAttribute: name, parameter: method }
+  submitHelpers:
+    - { name: submitChangeAction, pathArgument: 1, targetArgument: 2 }
+    - { name: ButtonClick, pathArgument: 0, targetArgument: 1 }
+tracks:
+  - { id: database, archetype: data-migration, globs: ["**/src/com/dcj/db/map/**", "**/*.sql"] }
+  - { id: backend, archetype: api, dependsOn: [database], globs: ["**/src/com/dcj/business/model/**", "**/src/com/dcj/common/base/**", "**/src/com/dcj/common/file/**", "**/src/com/dcj/common/foundation/**", "**/src/com/dcj/common/log/**", "**/src/com/dcj/common/message/**", "**/src/com/dcj/common/print/**", "**/src/com/dcj/common/taglib/**", "**/src/com/dcj/common/util/**", "**/src/com/dcj/db/*.java", "**/src/com/dcj/service/**", "**/src/*.props", "**/WEB-INF/conf/**", "**/WEB-INF/classes/**/*.props", "**/application.properties", "**/system.properties", "**/torque*.properties", "**/log4j.properties"] }
+  - { id: frontend, archetype: ui, dependsOn: [backend, scheduler, exchange], globs: ["**/WEB-INF/jsp/**", "**/WEB-INF/tld/**", "**/css/**", "**/js/**", "**/image/**", "**/tag-template.xml"] }
+  - { id: batch, archetype: batch, dependsOn: [database], globs: ["**/src/com/dcj/batch/**", "**/src/com/dcj/common/batch/**", "**/src/com/dcj/business/file/**"] }
+  - { id: scheduler, archetype: scheduler, dependsOn: [batch], globs: ["JobScheduler/**"] }
+  - { id: exchange, archetype: file-exchange, dependsOn: [batch], globs: ["scripts/**/jarc/**", "scripts/**/vpc/**", "scripts/**/svf/**", "scripts/**/common/**", "scripts/**/maintenance/**"] }
+salvage:
+  categories:
+    - id: business-inventory
+      kind: graph
+      required: true
+      output: salvaged/business_inventory.json
+      prompt: "@prompt/struts-business-inventory"
+      check: graph
+      minLinkedRooms: 2
+convert:
+  slices:
+    - id: workflow-shell
+      scope: "@prompt/struts-workflow-shell"
+      consumes: [business-inventory]
+      writeScopes: ["web/**", "backend/**"]
+      scenarios: [browser-entry]
+validate:
+  build: { cmd: node, args: ["web/build.mjs"] }
+  serve: { cmd: node, args: ["web/serve.mjs"], port: 18302 }
+  scenarios:
+    - id: browser-entry
+      steps:
+        - expect: [{ selector: main, attr: data-workflow-ready, equals: "true" }]
+agent: { models: { validation: secondary, summary: secondary } }
+loop: { maxConvertIterations: 6, stagnationWindow: 3 }
+budgets: { perTurnRawTokens: 1000000, perRunRawTokens: 150000000, slicePlanningTokens: 150000 }
+assetPolicy: { default: original-recreation }

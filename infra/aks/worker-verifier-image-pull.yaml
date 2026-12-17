@@ -1,0 +1,47 @@
+# Grants the Kyverno background controller guarded access to clone verifier pull credentials.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: tf4-kyverno-verifier-image-pull}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [secrets]
+  matchConditions:
+    - name: kyverno-background-controller
+      expression: request.userInfo.username == "system:serviceaccount:kyverno:kyverno-background-controller"
+  validations:
+    - expression: >-
+        object.metadata.name == 'tf4-verifier-image-pull' &&
+        object.type == 'kubernetes.io/dockerconfigjson' &&
+        request.namespace.matches('^tf4-verify-[a-f0-9]{16}$') &&
+        namespaceObject.metadata.labels['tf4-verify'] == 'true' &&
+        namespaceObject.metadata.labels['pod-security.kubernetes.io/enforce'] == 'restricted'
+      message: Kyverno may only create the verifier image pull Secret in restricted verifier namespaces.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: tf4-kyverno-verifier-image-pull}
+spec:
+  policyName: tf4-kyverno-verifier-image-pull
+  validationActions: [Deny]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tf4-kyverno-verifier-image-pull
+  labels:
+    rbac.kyverno.io/aggregate-to-background-controller: "true"
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [tf4-verifier-image-pull]
+    verbs: [get]

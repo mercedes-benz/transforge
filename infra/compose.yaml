@@ -1,0 +1,52 @@
+# Configures compose.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+name: tf4
+services:
+  postgres:
+    image: tf4/postgres:16.4-age1.6.0-vector0.8.2
+    build: ./postgres
+    platform: linux/amd64
+    environment:
+      POSTGRES_USER: tf4
+      POSTGRES_PASSWORD: tf4-local-dev
+      POSTGRES_DB: tf4
+    ports: ["127.0.0.1:54329:5432"]
+    volumes: [tf4-pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tf4 -d tf4"]
+      interval: 3s
+      retries: 20
+  nats:
+    image: nats:2.15.3-linux@sha256:cf783105b65fd68ed9c40fdae8f624f97177c1fc1b705b4939eb25f27df22019
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports: ["127.0.0.1:54222:4222"]
+    volumes: [tf4-nats:/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    restart: unless-stopped
+  maven-proxy:
+    build: ./maven-proxy
+    ports: ["${TF4_MAVEN_PROXY_BIND:-127.0.0.1}:18307:8080"]
+    environment:
+      TF4_MAVEN_MIRROR_URL: ${TF4_MAVEN_MIRROR_URL:-https://repo.maven.apache.org/maven2}
+    networks: [maven, maven-upstream]
+    volumes:
+      - ${HOME}/.m2/repository:/seed:ro
+      - ${TF4_MAVEN_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}:/etc/nginx/upstream-ca.pem:ro
+      - tf4-maven-proxy:/var/cache/nginx
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+networks:
+  maven:
+    name: tf4-maven
+    internal: true
+  maven-upstream: {}
+volumes:
+  tf4-pg: {}
+  tf4-maven-proxy: {}
+  tf4-nats: {}

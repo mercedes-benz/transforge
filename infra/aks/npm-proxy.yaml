@@ -1,0 +1,102 @@
+# Defines the optional internal npm proxy and its own storage and isolation.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: tf4-npm-proxy}
+data:
+  config.yaml: |
+    storage: /verdaccio/storage
+    auth:
+      htpasswd:
+        file: /verdaccio/storage/htpasswd
+        max_users: -1
+    uplinks:
+      npmjs:
+        url: https://registry.npmjs.org/
+        cache: true
+    packages:
+      "**":
+        access: $all
+        publish: $never
+        unpublish: $never
+        proxy: npmjs
+    web:
+      enable: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: tf4-npm-proxy-storage}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: managed-csi
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tf4-npm-proxy}
+spec:
+  selector: {app: tf4-npm-proxy}
+  ports: [{name: http, port: 4873, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: tf4-npm-proxy}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: tf4-npm-proxy}
+  template:
+    metadata:
+      labels: {app: tf4-npm-proxy}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets: [{name: tf4-image-pull}]
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: verdaccio
+          image: APPROVED_NPM_PROXY_IMAGE
+          command: ["verdaccio"]
+          args: ["--config", "/etc/tf4-npm/config.yaml", "--listen", "0.0.0.0:4873"]
+          env: [{name: HOME, value: /tmp}]
+          ports: [{name: http, containerPort: 4873}]
+          readinessProbe: {httpGet: {path: /-/ping, port: http}}
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: "1", memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/tf4-npm, readOnly: true}
+            - {name: storage, mountPath: /verdaccio/storage}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: tf4-npm-proxy}}
+        - {name: storage, persistentVolumeClaim: {claimName: tf4-npm-proxy-storage}}
+        - {name: tmp, emptyDir: {sizeLimit: 128Mi}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tf4-npm-proxy}
+spec:
+  podSelector:
+    matchLabels: {app: tf4-npm-proxy}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: tf4-npm-cache-warm}
+      ports: [{protocol: TCP, port: 4873}]
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tf4-npm-cache-warm}
+spec:
+  podSelector:
+    matchLabels: {app: tf4-npm-cache-warm}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: tf4-npm-proxy}
+      ports: [{protocol: TCP, port: 4873}]

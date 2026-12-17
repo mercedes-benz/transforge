@@ -1,0 +1,61 @@
+# Pins the admission controllers and hooks to reviewed registry digests.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+global:
+  image:
+    registry: REGISTRY_HOST
+  imagePullSecrets:
+    - name: tf4-image-pull
+existingImagePullSecrets: [tf4-image-pull]
+crds:
+  migration:
+    image:
+      repository: transforge4/kyverno-kyverno-cli
+      tag: v1.18.0@sha256:1e99a199adb36cedddf5c3e2fc24a150e26cf2e18b9e8dfe505a3c862647a4eb
+    imagePullSecrets:
+      - name: tf4-image-pull
+test:
+  image: &readinessImage
+    registry: REGISTRY_HOST
+    repository: transforge4/kyverno-readiness-checker
+    tag: v1.18.0@sha256:7aa69cb6f70c3264ab45eef50a401d93687cbaceecad608e074e0776724d6012
+  imagePullSecrets:
+    - name: tf4-image-pull
+webhooksCleanup:
+  image: *readinessImage
+  imagePullSecrets:
+    - name: tf4-image-pull
+admissionController:
+  replicas: 2
+  initContainer:
+    image:
+      repository: transforge4/kyverno-kyvernopre
+      tag: v1.18.0@sha256:60b53ebf646f788e6e5d312f9cbf267d7537ec14afec68bde2e1dad55c552cc7
+  container:
+    image:
+      repository: transforge4/kyverno-kyverno
+      tag: v1.18.0@sha256:cb033c200dc85be0a4d38e1a72894038a0c067d73f1ce6aedd569f9769a3d262
+    resources:
+      limits:
+        cpu: "1"
+backgroundController:
+  image:
+    repository: transforge4/kyverno-background-controller
+    tag: v1.18.0@sha256:fd6d30964297f1c94c2d741a1c44d055994cd4354e6f7e718cad59e6b5aa6c66
+  resources:
+    limits:
+      cpu: 500m
+cleanupController:
+  image:
+    repository: transforge4/kyverno-cleanup-controller
+    tag: v1.18.0@sha256:a2a060b731f1ea54de2295b886c600d65af032fec18096a816424acfe8dec7d2
+  resources:
+    limits:
+      cpu: 500m
+reportsController:
+  image:
+    repository: transforge4/kyverno-reports-controller
+    tag: v1.18.0@sha256:0090bf10eabae091ceb48c38fb894580b63c4e76e40137b7972f5895f0402110
+  resources:
+    limits:
+      cpu: 500m

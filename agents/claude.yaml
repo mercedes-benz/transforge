@@ -1,0 +1,8 @@
+# Configures claude.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+id: claude
+label: Claude
+runtime: claude-code
+image: tf4/agent-claude:0.1.0
+skills: [source-fidelity]

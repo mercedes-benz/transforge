@@ -1,0 +1,26 @@
+# Configures assets xrd.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: agentassets.tf4.transforge.io
+spec:
+  scope: Namespaced
+  group: tf4.transforge.io
+  names: { kind: AgentAssets, plural: agentassets }
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  additionalProperties: { type: string, maxLength: 180000 }

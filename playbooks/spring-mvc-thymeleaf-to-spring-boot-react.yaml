@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+id: spring-mvc-thymeleaf-to-spring-boot-react
+targetStack: { java: 21, springBoot: "4.0.10", react: "18.3.1" }
+title: Spring MVC and Thymeleaf to Spring Boot, React and PostgreSQL
+skills: [api-wiring, dependency-pinning]
+parityEngines: [spider, stagehand, jmeter]
+interactiveParity: { inventory: source-contract, minSsim: 0.98, remoteOnly: true }
+legacyInventory: spring-mvc
+inventorySettings: { sqlDialect: postgres }
+webTemplate: { npm: assets/npm/vite-react18 }
+layoutContext:
+  templateRoot: src/main/resources/templates
+  templateExtension: .html
+  nameSeparator: "/"
+  references:
+    - '\breturn\s+[\x27"]([\w./-]+)[\x27"]\s*;'
+    - '\bnew\s+ModelAndView\(\s*[\x27"]([\w./-]+)[\x27"]'
+    - '\bsetViewName\(\s*[\x27"]([\w./-]+)[\x27"]'
+    - '\bth:(?:replace|insert|include)\s*=\s*"\s*(?:~\{\s*)?([\w./-]+)\s*::'
+tracks:
+  - { id: db, archetype: data-migration, globs: ["src/main/resources/db/**"] }
+  - { id: backend, archetype: api, dependsOn: [db], globs: ["src/main/java/**", "src/main/resources/application*.properties", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle"] }
+  - { id: scheduler, archetype: scheduler, dependsOn: [backend], globs: ["src/main/java/**/jobs/**", "src/main/java/**/scheduling/**"] }
+  - { id: web, archetype: ui, dependsOn: [backend], globs: ["src/main/resources/templates/**", "src/main/resources/static/**", "src/main/resources/messages/**", "src/main/scss/**"] }
+salvage:
+  categories:
+    - id: source-contract
+      kind: graph
+      output: salvaged/source_contract.json
+      prompt: >-
+        Inventory Spring MVC controllers and their request mappings, handler methods, Thymeleaf templates and fragments, form models with Bean Validation constraints and Validator implementations, JPA entities, Spring Data repositories, SQL schema scripts, message bundles and build dependencies. Preserve column types, nullability, identity columns and referential integrity of the PostgreSQL schema.
+        Produce a connected evidence graph with file and line citations. Identify dependencies
+        for the operator's legacy-to-FOSS mapping and mark unsupported features explicitly.
+        For parity, cite each business slice with data.kind "business-slice" and link it by "has-screen"
+        to cited screen nodes with data.kind "screen", legacyPath, candidatePath, read (CSS selector)
+        and inputs (synthetic selector/value pairs or an empty array). Use only project-reviewed
+        read-only paths supported by source citations. Never invent evidence or classify a write as a read.
+      check: graph
+convert:
+  slices:
+    - id: target-application
+      scope: >-
+        Generate Spring Boot, React and PostgreSQL under backend/ and web/. Follow the
+        vetted foss-mapping.json and freeze external API, database and UI contracts before
+        implementing. Build the web application with Vite into web/dist using relative asset
+        paths, and serve it from the Spring Boot backend.
+      consumes: [source-contract]
+      writeScopes: ["backend/**", "web/**"]
+      scenarios: [application-entry]
+validate:
+  build: { cmd: node, args: ["web/build.mjs"] }
+  serve: { cmd: node, args: ["web/serve.mjs"], port: 18302 }
+  scenarios:
+    - id: application-entry
+      steps:
+        - expect: [{ selector: main, attr: data-application-ready, equals: "true" }]
+loop: { maxConvertIterations: 6, stagnationWindow: 3 }
+budgets: { perTurnRawTokens: 1000000, perRunRawTokens: 100000000, slicePlanningTokens: 150000 }
+assetPolicy: { default: original-recreation }

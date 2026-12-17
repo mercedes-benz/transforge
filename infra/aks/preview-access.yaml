@@ -1,0 +1,67 @@
+# Lets the TF4 worker deploy only digest-pinned, tf4-preview-prefixed preview workloads.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: tf4-worker-preview}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, patch, update]
+  - apiGroups: [""]
+    resources: [services, configmaps]
+    verbs: [get, list, create, patch, update]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [traefik.io]
+    resources: [ingressroutes, middlewares]
+    verbs: [get, list, create, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: tf4-worker-preview}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: tf4-worker-preview}
+subjects:
+  - {kind: ServiceAccount, name: tf4-worker}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: tf4-worker-preview}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services, configmaps, secrets]
+        scope: Namespaced
+      - apiGroups: [traefik.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [ingressroutes, middlewares]
+        scope: Namespaced
+  matchConditions:
+    - name: namespaced-worker
+      expression: "request.userInfo.username == 'system:serviceaccount:' + request.namespace + ':tf4-worker'"
+  validations:
+    - expression: "object.metadata.name.startsWith('tf4-preview-')"
+      message: The worker may only manage tf4-preview- resources through preview access.
+    - expression: >-
+        request.resource.resource != 'deployments' ||
+        (object.spec.template.spec.containers.all(c, c.image.matches('^[a-z0-9]{5,50}[.]azurecr[.]io/transforge4/(verified-candidate|verifier-postgres)@sha256:[a-f0-9]{64}$')) &&
+        !has(object.spec.template.spec.initContainers) && !has(object.spec.template.spec.hostNetwork))
+      message: Preview Deployments may only run digest-pinned verified-candidate or verifier-postgres images.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: tf4-worker-preview}
+spec:
+  policyName: tf4-worker-preview
+  validationActions: [Deny]

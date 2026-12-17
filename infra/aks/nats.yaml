@@ -1,0 +1,161 @@
+# Defines the optional three-node NATS JetStream event bus, its storage and its isolation.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: tf4-nats}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: tf4-nats}
+data:
+  nats.conf: |
+    port: 4222
+    http: 127.0.0.1:8222
+    max_payload: 131072
+    jetstream {
+      store_dir: /data
+      max_file_store: 8GB
+      max_memory_store: 64MB
+    }
+    cluster {
+      name: tf4-nats
+      listen: 0.0.0.0:6222
+      include "../nats-routes/routes.conf"
+    }
+    authorization {
+      users = [
+        {
+          nkey: WORKER_NKEY_PUBLIC
+          permissions: {
+            publish: ["tf4.>", "$JS.API.>", "$JS.ACK.>", "_INBOX.>"]
+            subscribe: ["tf4.>", "_INBOX.>"]
+          }
+        }
+        {
+          nkey: CONSOLE_NKEY_PUBLIC
+          permissions: {
+            publish: ["_INBOX.>"]
+            subscribe: ["tf4.>", "_INBOX.>"]
+          }
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tf4-nats-headless}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app: tf4-nats}
+  ports:
+    - {name: client, port: 4222, targetPort: client}
+    - {name: cluster, port: 6222, targetPort: cluster}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tf4-nats}
+spec:
+  selector: {app: tf4-nats}
+  ports: [{name: client, port: 4222, targetPort: client}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: tf4-nats}
+spec:
+  replicas: 3
+  serviceName: tf4-nats-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app: tf4-nats}
+  template:
+    metadata:
+      labels: {app: tf4-nats}
+    spec:
+      serviceAccountName: tf4-nats
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      imagePullSecrets: [{name: tf4-image-pull}]
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {app: tf4-nats}
+      containers:
+        - name: nats
+          image: APPROVED_NATS_IMAGE
+          args: ["--config", "/etc/tf4-nats/nats.conf", "--server_name", "$(POD_NAME)"]
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          ports:
+            - {name: client, containerPort: 4222}
+            - {name: cluster, containerPort: 6222}
+          readinessProbe: {tcpSocket: {port: client}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: client}, initialDelaySeconds: 10, periodSeconds: 10}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ["ALL"]}}
+          volumeMounts:
+            - {name: config, mountPath: /etc/tf4-nats, readOnly: true}
+            - {name: routes, mountPath: /etc/nats-routes, readOnly: true}
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: config, configMap: {name: tf4-nats}}
+        - name: routes
+          secret: {secretName: tf4-nats-routes, defaultMode: 256}  # octal 0400
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: managed-csi-premium
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: tf4-nats}
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: tf4-nats}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tf4-nats}
+spec:
+  podSelector:
+    matchLabels: {app: tf4-nats}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [worker, console]}
+      ports: [{protocol: TCP, port: 4222}]
+    - from:
+        - podSelector:
+            matchLabels: {app: tf4-nats}
+      ports: [{protocol: TCP, port: 6222}]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: tf4-nats}
+      ports: [{protocol: TCP, port: 6222}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tf4-nats-clients}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [worker, console]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: tf4-nats}
+      ports: [{protocol: TCP, port: 4222}]

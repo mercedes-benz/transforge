@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+id: dotnet-to-aspnet-core-react
+targetStack: { dotnet: 10, aspnetCore: "10.0.16", react: "18.3.1" }
+title: .NET Framework to ASP.NET Core 10, React and PostgreSQL
+skills: [api-wiring, dependency-pinning]
+parityEngines: [spider, stagehand, jmeter]
+interactiveParity: { inventory: source-contract, minSsim: 0.98, remoteOnly: true }
+legacyInventory: dotnet
+tracks:
+  - { id: db, archetype: data-migration, globs: ["**/*.hbm.xml", "**/Migrations/**", "**/*.sql", "**/Database/**"] }
+  - id: backend
+    archetype: api
+    dependsOn: [db]
+    globs: ["**/Controllers/**", "**/Services/**", "**/Models/**", "**/Repositories/**", "**/DataAccess/**", "**/App_Start/**",
+      "**/*.svc", "**/*.svc.cs", "**/Global.asax", "**/Global.asax.cs", "**/Web.config", "**/Web.*.config", "**/*.csproj",
+      "**/packages.config", "**/Properties/AssemblyInfo.cs"]
+  - { id: web, archetype: ui, dependsOn: [backend], globs: ["**/Views/**", "**/*.cshtml", "**/Scripts/**", "**/Content/**", "**/fonts/**"] }
+  - { id: batch, archetype: batch, dependsOn: [db], globs: ["**/Batch/**"] }
+  - { id: scheduler, archetype: scheduler, dependsOn: [batch], globs: ["**/Jobs/**", "**/quartz_jobs.xml", "**/quartz.config"] }
+  - { id: exchange, archetype: file-exchange, dependsOn: [batch], globs: ["**/Exchange/**", "**/Import/**", "**/Export/**"] }
+  - { id: shared, archetype: shared, globs: ["**/*.resx", "**/App_GlobalResources/**", "**/Resources/**"] }
+salvage:
+  categories:
+    - id: source-contract
+      kind: graph
+      output: salvaged/source_contract.json
+      prompt: >-
+        Inventory the .NET Framework solution: .sln and .csproj projects with target framework, output type, NuGet
+        packages.config and PackageReference entries and assembly references; ASP.NET MVC 5 and Web API 2 controllers with
+        their actions, HTTP verbs and attribute or convention routes; WCF [ServiceContract] and [OperationContract]
+        operations with their .svc hosts and bindings; Razor .cshtml views with layouts, partials and client UI libraries
+        (Kendo UI wrappers, Semantic UI, Bootstrap, AngularJS bindings); DataAnnotations validation; NHibernate .hbm.xml
+        mappings, Entity Framework entities and ADO.NET SQL; Quartz.NET jobs and triggers; console batch entry points;
+        Web.config settings and external integrations. Preserve Oracle and SQL Server numeric, temporal, collation and null
+        semantics when moving to PostgreSQL. Record hard-coded secrets, disabled TLS validation and actions without
+        [Authorize] coverage as findings by file and line only; never copy a secret value. Do not run the legacy build to
+        infer unavailable behavior.
+        Produce a connected evidence graph with file and line citations. Identify dependencies
+        for the operator's legacy-to-FOSS mapping and mark unsupported features explicitly.
+        For parity, cite each business slice with data.kind "business-slice" and link it by "has-screen"
+        to cited screen nodes with data.kind "screen", legacyPath, candidatePath, read (CSS selector)
+        and inputs (synthetic selector/value pairs or an empty array). Use only project-reviewed
+        read-only paths supported by source citations. Never invent evidence or classify a write as a read.
+      check: graph
+convert:
+  slices:
+    - id: target-application
+      scope: >-
+        Generate ASP.NET Core, React and PostgreSQL under backend/ and web/. Follow the vetted foss-mapping.json and freeze
+        external API, database and UI contracts before implementing. Expose WCF operations and MVC or Web API actions as
+        ASP.NET Core controller endpoints, using gRPC (Grpc.AspNetCore) only where the vetted mapping requires a binary
+        contract; run Quartz.NET jobs as hosted BackgroundService workers, or Hangfire only where the mapping requires
+        persistent job storage; replace NHibernate, Entity Framework 6 and ADO.NET access with EF Core on Npgsql or Dapper
+        as mapped; move Oracle and SQL Server schemas to PostgreSQL with Flyway migrations; and recreate Razor, Kendo UI,
+        Semantic UI and AngularJS screens as React components. Supply a web/build.mjs that runs the dotnet publish and npm
+        build gates (passing --jsx react to tsc and producing non-empty CSS/JS assets with relative asset paths) and a
+        web/serve.mjs that serves the built application for verification.
+      consumes: [source-contract]
+      writeScopes: ["backend/**", "web/**"]
+      scenarios: [application-entry]
+validate:
+  build: { cmd: node, args: ["web/build.mjs"] }
+  serve: { cmd: node, args: ["web/serve.mjs"], port: 18302 }
+  scenarios:
+    - id: application-entry
+      steps:
+        - expect: [{ selector: main, attr: data-application-ready, equals: "true" }]
+loop: { maxConvertIterations: 6, stagnationWindow: 2 }
+budgets:
+  perTurnRawTokens: 1000000
+  perRunRawTokens: 100000000
+  slicePlanningTokens: 150000
+  tracks:
+    db: { sliceRawTokens: 400000 }
+    backend: { sliceRawTokens: 1000000 }
+    web: { sliceRawTokens: 800000 }
+    batch: { sliceRawTokens: 400000 }
+    scheduler: { sliceRawTokens: 300000 }
+    exchange: { sliceRawTokens: 300000 }
+    shared: { sliceRawTokens: 200000 }
+assetPolicy: { default: original-recreation }

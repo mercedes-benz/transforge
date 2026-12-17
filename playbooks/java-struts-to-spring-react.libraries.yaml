@@ -1,0 +1,72 @@
+# Configures java struts to spring react libraries.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+- match: { kind: package, prefix: java }
+  disposition: { mode: keep }
+  reason: Retain Java standard library APIs where needed.
+- match: { kind: package, prefix: javax.sql }
+  disposition: { mode: keep }
+  reason: Retain the JDBC DataSource API for direct database access.
+- match: { kind: package, prefix: javax.mail }
+  disposition: { mode: replace-with, replacement: java.net.Socket }
+  reason: Use a send-only Java SMTP adapter with the Mailpit twin; no mail dependency is cached.
+- match: { kind: package, prefix: javax.servlet }
+  disposition: { mode: replace-with, replacement: jakarta.servlet }
+  reason: Use Jakarta Servlet APIs where servlet integration is still needed.
+- match: { kind: package, prefix: javax.persistence }
+  disposition: { mode: replace-with, replacement: jakarta.persistence }
+  reason: Use Jakarta Persistence APIs for target persistence.
+- match: { kind: package, prefix: org.apache.struts }
+  disposition: { mode: replace-with, replacement: spring-boot-starter-web }
+  reason: Implement Struts action behavior with Spring MVC and the React UI.
+- match: { kind: jar, family: struts }
+  disposition: { mode: replace-with, replacement: spring-boot-starter-web }
+  reason: Replace the Struts runtime with Spring MVC and the React UI.
+- match: { kind: jar, family: mail }
+  disposition: { mode: replace-with, replacement: java.net.Socket }
+  reason: Use a send-only Java SMTP adapter with the Mailpit twin; no mail dependency is cached.
+- match: { kind: package, prefix: org.hibernate }
+  disposition: { mode: replace-with, replacement: spring-boot-starter-data-jpa }
+  reason: Use Hibernate 6 managed by the target Spring Boot JPA starter.
+- match: { kind: jar, family: hibernate-core }
+  disposition: { mode: replace-with, replacement: spring-boot-starter-data-jpa }
+  reason: Use Hibernate 6 managed by the target Spring Boot JPA starter.
+- match: { kind: jar, family: c3p0 }
+  disposition: { mode: replace-with, replacement: HikariCP }
+  reason: Use Spring Boot managed JDBC pooling.
+- match: { kind: package, prefix: com.mchange.v2.c3p0 }
+  disposition: { mode: replace-with, replacement: HikariCP }
+  reason: Use Spring Boot managed JDBC pooling.
+- match: { kind: package, prefix: org.quartz }
+  disposition: { mode: replace-with, replacement: org.springframework.scheduling.annotation.Scheduled }
+  reason: Use Spring scheduling with the JP-calendar virtual-clock twin.
+- match: { kind: jar, family: quartz }
+  disposition: { mode: replace-with, replacement: org.springframework.scheduling.annotation.Scheduled }
+  reason: Use Spring scheduling with the JP-calendar virtual-clock twin.
+- match: { kind: jar, family: quartz-jobs }
+  disposition: { mode: replace-with, replacement: org.springframework.scheduling.annotation.Scheduled }
+  reason: Invoke equivalent job behavior through Spring scheduling and the JP-calendar virtual-clock twin.
+- match: { kind: package, prefix: org.springframework.batch }
+  disposition: { mode: replace-with, replacement: org.springframework.jdbc.core.JdbcTemplate }
+  reason: Use an application-owned restartable runner with transactional PostgreSQL step checkpoints.
+- match: { kind: jar, family: spring-batch-core }
+  disposition: { mode: replace-with, replacement: org.springframework.jdbc.core.JdbcTemplate }
+  reason: Use an application-owned restartable runner with transactional PostgreSQL step checkpoints.
+- match: { kind: jar, family: spring-batch-infrastructure }
+  disposition: { mode: replace-with, replacement: org.springframework.jdbc.core.JdbcTemplate }
+  reason: Use an application-owned restartable runner with transactional PostgreSQL step checkpoints.
+- match: { kind: jar, family: log4j }
+  disposition: { mode: replace-with, replacement: logback-classic }
+  reason: Use the standard Spring Boot logging provider.
+- match: { kind: jar, family: log4j-slf4j-impl }
+  disposition: { mode: replace-with, replacement: logback-classic }
+  reason: Use the standard Spring Boot logging provider.
+- match: { kind: jar, family: slf4j-log4j12 }
+  disposition: { mode: replace-with, replacement: logback-classic }
+  reason: Use the standard Spring Boot logging provider.
+- match: { kind: jar, family: jsch }
+  disposition: { mode: replace-with, replacement: java.nio }
+  reason: Use Java NIO for local exchange fixtures and let the SFTP twin stand in for remote MFT.
+- match: { kind: package, prefix: com.jcraft.jsch }
+  disposition: { mode: replace-with, replacement: java.nio }
+  reason: Use Java NIO for local exchange fixtures and let the SFTP twin stand in for remote MFT.

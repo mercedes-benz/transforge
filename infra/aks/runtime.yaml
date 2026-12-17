@@ -1,0 +1,130 @@
+# Configures runtime.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: runs}
+spec:
+  storageClassName: azurefile-csi-premium
+  accessModes: [ReadWriteMany]
+  resources:
+    requests: {storage: 100Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: console}
+spec:
+  selector: {app: console}
+  ports:
+    - {name: http, port: 18306}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: console}
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {app: console}
+  template:
+    metadata:
+      labels: {app: console}
+    spec:
+      serviceAccountName: tf4-console
+      automountServiceAccountToken: true
+      imagePullSecrets: [{name: tf4-image-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: console
+          image: tf4/runtime
+          args: [src/console/server.ts]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: http, containerPort: 18306}
+          env:
+            - {name: AUTH_DEV_BYPASS, value: "false"}
+            - {name: TF4_CONSOLE_HOST, value: "0.0.0.0"}
+            - {name: TF4_CONSOLE_RECOVER_WORKER, value: "0"}
+            - {name: TF4_CONSOLE_QUEUE_ONLY, value: "1"}
+            - {name: TF4_RUNTIME_DB_MIGRATIONS, value: "0"}
+            - {name: TF4_CONSOLE_OIDC_REQUIRE_ENTITLEMENT, value: "true"}
+            - {name: TF4_CONSOLE_OIDC_PROVIDER_LABEL, value: "Sign in with corporate SSO"}
+            - {name: TF4_RUNS_DIR, value: /tf4-runs}
+            - {name: HOME, value: /tmp}
+          envFrom:
+            - {secretRef: {name: runtime-db}}
+            - {secretRef: {name: console-oidc}}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          readinessProbe:
+            httpGet: {path: /api/session, port: http}
+          volumeMounts:
+            - {name: runs, mountPath: /tf4-runs}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: runs, persistentVolumeClaim: {claimName: runs}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker}
+    spec:
+      serviceAccountName: tf4-worker
+      automountServiceAccountToken: true
+      imagePullSecrets: [{name: tf4-image-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: tf4/runtime
+          args: [src/console/worker.ts]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: TF4_RUNS_DIR, value: /tf4-runs}
+            - {name: TF4_VERIFY_SEED_DIR, value: /tf4-runs/seed-exports}
+            - {name: HOME, value: /tmp}
+            - {name: TF4_RUNTIME_DB_MIGRATIONS, value: "0"}
+            - {name: TF4_AGENT_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+            - {name: TF4_AGENT_WORKSPACE, value: ephemeral}
+            - {name: TF4_WORKER_EXECUTOR, value: tf4-aks-worker}
+            - {name: TF4_EXECUTION_POLICY, value: '{"limits":{"maxParallelAgentRuns":8}}'}
+            - {name: GIT_CONFIG_GLOBAL, value: /dev/null}
+            - {name: KUBECONFIG, value: /etc/tf4-worker/config}
+          envFrom:
+            - {secretRef: {name: runtime-db}}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: runs, mountPath: /tf4-runs}
+            - {name: tmp, mountPath: /tmp}
+            - {name: kubeconfig, mountPath: /etc/tf4-worker, readOnly: true}
+          readinessProbe:
+            exec: {command: [test, -f, /tmp/tf4-worker-ready]}
+      volumes:
+        - {name: runs, persistentVolumeClaim: {claimName: runs}}
+        - {name: tmp, emptyDir: {}}
+        - {name: kubeconfig, configMap: {name: tf4-worker-kubeconfig}}

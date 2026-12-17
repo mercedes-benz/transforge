@@ -1,0 +1,193 @@
+# Configures composition.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: agentrun-job
+spec:
+  compositeTypeRef: { apiVersion: tf4.transforge.io/v1alpha1, kind: AgentRun }
+  mode: Pipeline
+  pipeline:
+    - step: render-job
+      functionRef: { name: function-patch-and-transform }
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: job
+            base:
+              apiVersion: kubernetes.m.crossplane.io/v1alpha1
+              kind: Object
+              spec:
+                providerConfigRef: { name: in-cluster, kind: ProviderConfig }
+                forProvider:
+                  manifest:
+                    apiVersion: batch/v1
+                    kind: Job
+                    metadata: { namespace: tf4 }
+                    spec:
+                      backoffLimit: 0
+                      ttlSecondsAfterFinished: 3600
+                      template:
+                        spec:
+                          restartPolicy: Never
+                          shareProcessNamespace: false
+                          automountServiceAccountToken: false
+                          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+                          containers:
+                            - name: agent
+                              imagePullPolicy: IfNotPresent
+                              env:
+                                - { name: TF4_RUNTIME, value: placeholder }
+                                - { name: RAW_TOKEN_BUDGET, value: "0" }
+                                - { name: TF4_CONTEXT_MANIFEST_SHA256, valueFrom: { fieldRef: { fieldPath: "metadata.annotations['tf4.transforge.io/context-manifest-sha256']" } } }
+                              resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: "2", memory: 4Gi } }
+                              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+                              volumeMounts:
+                                - { name: input, mountPath: /work/input, readOnly: true }
+                                - { name: workspace, mountPath: /work/workspace }
+                                - { name: output, mountPath: /work/output }
+                                - { name: assets, mountPath: /tf4, readOnly: true }
+                                - { name: display, mountPath: /tmp }
+                                - { name: skills, mountPath: /workspace/.codex/skills, readOnly: true }
+                          volumes:
+                            - { name: input, hostPath: { path: placeholder, type: Directory } }
+                            - { name: workspace, hostPath: { path: placeholder, type: Directory } }
+                            - { name: output, hostPath: { path: placeholder, type: Directory } }
+                            - { name: assets, configMap: { name: tf4-no-agent-assets, optional: true } }
+                            - { name: display, emptyDir: { sizeLimit: 4Gi } }
+                            - { name: target-scratch, emptyDir: { sizeLimit: 4Gi } }
+                            - { name: skills, configMap: { name: tf4-no-agent-assets, optional: true } }
+            patches:
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.name, toFieldPath: spec.forProvider.manifest.metadata.name, transforms: [{ type: string, string: { type: Format, fmt: "%s-job" } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: metadata.uid, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[tf4.transforge.io/agentrun-uid]" }
+              - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.metadata.uid, toFieldPath: status.jobUid }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.timeoutSeconds, toFieldPath: spec.forProvider.manifest.spec.activeDeadlineSeconds }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.quiesceRequest
+                toFieldPath: spec.forProvider.manifest.spec.suspend
+                transforms:
+                  - { type: string, string: { type: Format, fmt: "%.0strue" } }
+                  - { type: convert, convert: { toType: bool } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.image, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].image" }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.runtime, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[tf4.transforge.io/runtime]" }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.contextManifestSha256, toFieldPath: "spec.forProvider.manifest.spec.template.metadata.annotations[tf4.transforge.io/context-manifest-sha256]", policy: { fromFieldPath: Optional } }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.secretName, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].envFrom[0].secretRef.name", policy: { fromFieldPath: Optional } }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.stagehandTargetImage
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.initContainers[0]"
+                policy: { fromFieldPath: Optional }
+                transforms: &target-sidecar
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: >-
+                        {"name":"target","image":"%s","imagePullPolicy":"IfNotPresent","restartPolicy":"Always",
+                        "command":["node","/opt/agent/target-server.mjs"],
+                        "resources":{"requests":{"cpu":"250m","memory":"512Mi"},"limits":{"cpu":"2","memory":"4Gi"}},
+                        "securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}},
+                        "volumeMounts":[{"name":"input","mountPath":"/work/input","readOnly":true},{"name":"target-scratch","mountPath":"/tmp"}]}
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.vncImage
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.initContainers[0]"
+                policy: { toFieldPath: Replace }
+                transforms:
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: >-
+                        {"name":"xvfb","image":"%s","imagePullPolicy":"IfNotPresent","restartPolicy":"Always",
+                        "command":["Xvfb",":99","-screen","0","1280x800x24","-nolisten","tcp","-ac"],
+                        "startupProbe":{"exec":{"command":["test","-S","/tmp/.X11-unix/X99"]},"failureThreshold":30,"periodSeconds":1},
+                        "resources":{"requests":{"cpu":"25m","memory":"64Mi"},"limits":{"cpu":"500m","memory":"256Mi"}},
+                        "securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}},
+                        "volumeMounts":[{"name":"display","mountPath":"/tmp"}]}
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.vncImage
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.initContainers[1]"
+                transforms:
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: >-
+                        {"name":"x11vnc","image":"%s","imagePullPolicy":"IfNotPresent","restartPolicy":"Always",
+                        "command":["x11vnc","-display",":99","-localhost","-noipv6","-rfbport","5900","-forever","-shared","-threads","-nopw","-nosel"],
+                        "startupProbe":{"exec":{"command":["python3","-c","import socket; s=socket.create_connection(('127.0.0.1',5900),0.8); assert s.recv(4)==b'RFB '"]},"failureThreshold":30,"periodSeconds":1},
+                        "readinessProbe":{"exec":{"command":["python3","-c","import re,socket,sys; s=socket.create_connection(('127.0.0.1',5900),1); sys.exit(re.fullmatch(b'RFB [0-9]{3}[.][0-9]{3}'+bytes([10]),s.makefile('rb').read(12)) is None)"]},"failureThreshold":2,"periodSeconds":5,"timeoutSeconds":2},
+                        "livenessProbe":{"exec":{"command":["python3","-c","import re,socket,sys; s=socket.create_connection(('127.0.0.1',5900),1); sys.exit(re.fullmatch(b'RFB [0-9]{3}[.][0-9]{3}'+bytes([10]),s.makefile('rb').read(12)) is None)"]},"failureThreshold":3,"periodSeconds":10,"timeoutSeconds":2},
+                        "resources":{"requests":{"cpu":"25m","memory":"32Mi"},"limits":{"cpu":"500m","memory":"128Mi"}},
+                        "securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}},
+                        "volumeMounts":[{"name":"display","mountPath":"/tmp"}]}
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.vncImage
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.initContainers[2]"
+                transforms:
+                  - type: string
+                    string:
+                      type: Format
+                      fmt: >-
+                        {"name":"websockify","image":"%s","imagePullPolicy":"IfNotPresent","restartPolicy":"Always",
+                        "command":["websockify","127.0.0.1:6080","127.0.0.1:5900"],
+                        "readinessProbe":{"exec":{"command":["python3","-c","import socket; socket.create_connection(('127.0.0.1',6080),1).close()"]},"periodSeconds":2},
+                        "resources":{"requests":{"cpu":"25m","memory":"32Mi"},"limits":{"cpu":"500m","memory":"128Mi"}},
+                        "securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}},
+                        "volumeMounts":[{"name":"display","mountPath":"/tmp"}]}
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.stagehandVncTargetImage
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.initContainers[3]"
+                transforms: *target-sidecar
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.vncImage
+                toFieldPath: "spec.forProvider.manifest.spec.template.metadata.labels[tf4.transforge.io/vnc]"
+                transforms: [{ type: string, string: { type: Format, fmt: "%.0strue" } }]
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.vncImage
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[3]"
+                transforms:
+                  - type: string
+                    string: { type: Format, fmt: '%.0s{"name":"DISPLAY","value":":99"}' }
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.runtime, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[0].value" }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.formSecretName
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[4]"
+                transforms:
+                  - type: string
+                    string: { type: Format, fmt: '{"name":"TF4_FORM_USERNAME","valueFrom":{"secretKeyRef":{"name":"%s","key":"username"}}}' }
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - type: FromCompositeFieldPath
+                fromFieldPath: spec.formSecretName
+                toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[5]"
+                transforms:
+                  - type: string
+                    string: { type: Format, fmt: '{"name":"TF4_FORM_PASSWORD","valueFrom":{"secretKeyRef":{"name":"%s","key":"password"}}}' }
+                  - type: convert
+                    convert: { toType: object, format: json }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.rawTokenBudget, toFieldPath: "spec.forProvider.manifest.spec.template.spec.containers[0].env[1].value", transforms: [{ type: convert, convert: { toType: string } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.runDir, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[0].hostPath.path", transforms: [{ type: string, string: { type: Format, fmt: "/tf4-runs/%s/input" } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.runDir, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[1].hostPath.path", transforms: [{ type: string, string: { type: Format, fmt: "/tf4-runs/%s/workspace" } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.runDir, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[2].hostPath.path", transforms: [{ type: string, string: { type: Format, fmt: "/tf4-runs/%s/output" } }] }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.assetConfigMap, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[3].configMap.name" }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.assetOptional, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[3].configMap.optional" }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.assetItems, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[3].configMap.items" }
+              - { type: FromCompositeFieldPath, fromFieldPath: spec.skillProjection, toFieldPath: "spec.forProvider.manifest.spec.template.spec.volumes[6].configMap", policy: { fromFieldPath: Optional } }
+              - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.status.startTime, toFieldPath: status.startedAt }
+              - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.status.completionTime, toFieldPath: status.finishedAt }
+              - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.status.succeeded, toFieldPath: status.succeeded }
+              - { type: ToCompositeFieldPath, fromFieldPath: status.atProvider.manifest.status.failed, toFieldPath: status.failed }
+              - type: ToCompositeFieldPath
+                fromFieldPath: "status.atProvider.manifest.status.conditions[0].type"
+                toFieldPath: status.phase
+                transforms: [{ type: map, map: { Complete: Succeeded, Failed: Failed, SuccessCriteriaMet: Succeeded, FailureTarget: Failed, Suspended: Quiescing }}]
+                policy: { fromFieldPath: Optional }

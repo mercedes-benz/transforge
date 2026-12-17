@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+id: cpp-to-spring-boot-react
+targetStack: { java: 21, springBoot: "4.0.10", react: "18.3.1" }
+title: C++ to Spring Boot, React and PostgreSQL
+skills: [api-wiring, dependency-pinning]
+parityEngines: [spider, stagehand, jmeter]
+interactiveParity: { inventory: source-contract, minSsim: 0.98, remoteOnly: true }
+salvage:
+  categories:
+    - id: source-contract
+      kind: graph
+      output: salvaged/source_contract.json
+      prompt: >-
+        Inventory CMake targets, headers, public structs, dispatch registrations, and SQL schemas. Record CMake and g++ oracle prerequisites; never execute repository build scripts in the control plane.
+        Produce a connected evidence graph with file and line citations. Identify dependencies
+        for the operator's legacy-to-FOSS mapping and mark unsupported features explicitly.
+        For parity, cite each business slice with data.kind "business-slice" and link it by "has-screen"
+        to cited screen nodes with data.kind "screen", legacyPath, candidatePath, read (CSS selector)
+        and inputs (synthetic selector/value pairs or an empty array). Use only project-reviewed
+        read-only paths supported by source citations. Never invent evidence or classify a write as a read.
+      check: graph
+convert:
+  slices:
+    - id: target-application
+      scope: >-
+        Generate Spring Boot, React and PostgreSQL under backend/ and web/. Follow the
+        vetted foss-mapping.json and freeze external API, database and UI contracts before
+        implementing. Supply a web/build.mjs that runs Maven and npm build gates and a
+        web/serve.mjs that serves the built application for verification.
+      consumes: [source-contract]
+      writeScopes: ["backend/**", "web/**"]
+      scenarios: [application-entry]
+validate:
+  build: { cmd: node, args: ["web/build.mjs"] }
+  serve: { cmd: node, args: ["web/serve.mjs"], port: 18302 }
+  scenarios:
+    - id: application-entry
+      steps:
+        - expect: [{ selector: main, attr: data-application-ready, equals: "true" }]
+loop: { maxConvertIterations: 3, stagnationWindow: 2 }
+budgets: { perTurnRawTokens: 150000, perRunRawTokens: 600000 }
+assetPolicy: { default: original-recreation }

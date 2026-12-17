@@ -1,0 +1,9 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+Mounted candidate files: {{files}}
+Repair only diagnostics for this scope. Do not reconstruct missing existing files. Read only relevant lines and batch the edits; use at most {{limit}}.
+{{#if allowlist}}
+Write allowlist (all other output is rejected): {{allowlist}}. Only these files are in /work/workspace. Other mounted candidate files are read-only under /work/input/candidate.
+{{/if}}

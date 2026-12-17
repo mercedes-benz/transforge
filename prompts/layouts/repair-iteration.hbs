@@ -1,0 +1,21 @@
+{{!--
+SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+SPDX-License-Identifier: EPL-2.0
+--}}
+{{#> layouts/base-agent~}}
+Repair these independent enterprise verification failures. Preserve the frozen paths, routes and exports. Do not rewrite unrelated units, change a locked NFR, edit an expected result, or generate verification evidence.
+Keep the Java and framework versions and adapter requirements in the project architecture. Resolve dependency failures with approved cached dependencies or the specified local adapter, not by adding repositories.
+Preserve declared JWT validation and role checks and the transactional job-step restart behavior; do not replace them with test-only bypasses.
+Write only under backend/ and web/. Do not run package installation or builds in this workspace, or leave node_modules, target, dist, or other generated build artifacts. The independent verifier handles package installation and compilation.
+
+Failures:
+{{failures}}
+
+Locked NFR rules and project architecture:
+{{rules}}
+{{#if cachedDependencies}}
+{{> partials/maven-catalog}}
+POM-only entries are for parents and BOMs. Repair a missing transitive with a compatible cached version pinned through dependencyManagement; prefer libraries whose full closure is cached.
+{{/if}}
+{{> @partial-block}}
+{{/layouts/base-agent}}

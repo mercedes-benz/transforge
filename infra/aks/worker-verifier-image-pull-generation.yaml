@@ -1,0 +1,51 @@
+# Clones the repository-scoped image pull Secret when restricted verifier namespaces are created.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata: {name: tf4-verifier-image-pull}
+spec:
+  evaluation:
+    synchronize:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [namespaces]
+    objectSelector:
+      matchLabels:
+        tf4-verify: "true"
+        pod-security.kubernetes.io/enforce: restricted
+  matchConditions:
+    - name: verifier-namespace
+      expression: object.metadata.name.matches('^tf4-verify-[a-f0-9]{16}$')
+  variables:
+    - name: source
+      expression: resource.Get("v1", "secrets", "transforge4", "tf4-verifier-image-pull")
+  generate:
+    - expression: generator.Apply(object.metadata.name, [variables.source])
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata: {name: tf4-verifier-default-service-account-pull}
+spec:
+  background: false
+  rules:
+    - name: verifier-default-service-account-pull
+      match:
+        any:
+          - resources:
+              kinds: [ServiceAccount]
+              names: [default]
+              namespaces: ["tf4-verify-*"]
+              operations: [CREATE]
+              namespaceSelector:
+                matchLabels:
+                  tf4-verify: "true"
+                  pod-security.kubernetes.io/enforce: restricted
+      mutate:
+        patchStrategicMerge:
+          imagePullSecrets:
+            - name: tf4-verifier-image-pull

@@ -1,0 +1,30 @@
+# Provisions the verifier worker's RoleBinding in each new restricted verifier namespace.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
+# SPDX-License-Identifier: EPL-2.0
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata: {name: tf4-provision-verifier-worker}
+spec:
+  background: false
+  rules:
+    - name: verifier-worker-binding
+      match:
+        any:
+          - resources:
+              kinds: [Namespace]
+              names: ["tf4-verify-*"]
+              operations: [CREATE]
+              selector:
+                matchLabels:
+                  tf4-verify: "true"
+                  pod-security.kubernetes.io/enforce: restricted
+      generate:
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: RoleBinding
+        name: tf4-verifier-worker
+        namespace: "{{ request.object.metadata.name }}"
+        synchronize: false
+        data:
+          roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: tf4-verifier-workload}
+          subjects:
+            - {kind: ServiceAccount, name: tf4-worker, namespace: transforge4}
