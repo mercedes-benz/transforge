@@ -44,7 +44,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/cacache": "20.0.1",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@types/pngjs": "6.0.5",
     "eslint": "10.16.0",
