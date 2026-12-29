@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 // SPDX-License-Identifier: EPL-2.0
 export const goInputs = {
-  "infra/aks/kubectl/go.mod": "0886aa947b8922f5f4013120c47b70ab153c7a3d6342d76393a2190b61e41f32",
-  "infra/aks/kubectl/go.sum": "71fafaeb0ecaa6cce8cea02ccb51f274d14ffbbbc8e1adc4d8f94818f30c0e7c",
+  "infra/aks/kubectl/go.mod": "78aa938872fbc39f77509a8e9cc9f0fcf9cbad4e29fc922de485f1f6fa263c2e",
+  "infra/aks/kubectl/go.sum": "b926292b424794a5dc27846a8c7b7da477cc1ba4c2b5c6cf5d5dea95c4e77b58",
   "infra/aks/kubectl/main.go": "3cf4f0862d21c5980c7ff6f98d2082f2b5b090e86986143ad3a83c3bfe2b4d14"
 };
 export const goEvidence = [
@@ -115,9 +115,9 @@ export const goEvidence = [
   ["go.uber.org/zap@v1.27.1","MIT",false,["LICENSE: Copyright (c) 2016-2024 Uber Technologies, Inc."]],
   ["go.yaml.in/yaml/v2@v2.4.4","Apache-2.0",true,["LICENSE.libyaml: Copyright (c) 2006 Kirill Simonov","NOTICE: Copyright 2011-2016 Canonical Ltd."]],
   ["go.yaml.in/yaml/v3@v3.0.4","MIT",true,["LICENSE: Copyright (c) 2006-2010 Kirill Simonov","LICENSE: Copyright (c) 2006-2011 Kirill Simonov","LICENSE: Copyright (c) 2011-2019 Canonical Ltd","LICENSE: copyright staring in 2011 when the project was ported over:","NOTICE: Copyright 2011-2016 Canonical Ltd."]],
-  ["golang.org/x/crypto@v0.59.0","BSD-3-Clause",false,["LICENSE: Copyright 2009 The Go Authors."]],
+  ["golang.org/x/crypto@v0.60.0","BSD-3-Clause",false,["LICENSE: Copyright 2009 The Go Authors."]],
   ["golang.org/x/mod@v0.42.0","BSD-3-Clause",false,["LICENSE: Copyright 2009 The Go Authors."]],
-  ["golang.org/x/net@v0.63.0","BSD-3-Clause",true,["LICENSE: Copyright 2009 The Go Authors."]],
+  ["golang.org/x/net@v0.64.0","BSD-3-Clause",true,["LICENSE: Copyright 2009 The Go Authors."]],
   ["golang.org/x/oauth2@v0.36.0","BSD-3-Clause",true,["LICENSE: Copyright 2009 The Go Authors."]],
   ["golang.org/x/sync@v0.25.0","BSD-3-Clause",true,["LICENSE: Copyright 2009 The Go Authors."]],
   ["golang.org/x/sys@v0.50.0","BSD-3-Clause",true,["LICENSE: Copyright 2009 The Go Authors."]],

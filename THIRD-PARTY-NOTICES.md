@@ -327,9 +327,9 @@ image and vendored component evidence.
 | go.uber.org/zap@v1.27.1 | MIT | kubectl module graph only | LICENSE: Copyright (c) 2016-2024 Uber Technologies, Inc. |
 | go.yaml.in/yaml/v2@v2.4.4 | Apache-2.0 | kubectl build (Linux x64) | LICENSE.libyaml: Copyright (c) 2006 Kirill Simonov<br>NOTICE: Copyright 2011-2016 Canonical Ltd. |
 | go.yaml.in/yaml/v3@v3.0.4 | MIT | kubectl build (Linux x64) | LICENSE: Copyright (c) 2006-2010 Kirill Simonov<br>LICENSE: Copyright (c) 2006-2011 Kirill Simonov<br>LICENSE: Copyright (c) 2011-2019 Canonical Ltd<br>LICENSE: copyright staring in 2011 when the project was ported over:<br>NOTICE: Copyright 2011-2016 Canonical Ltd. |
-| golang.org/x/crypto@v0.59.0 | BSD-3-Clause | kubectl module graph only | LICENSE: Copyright 2009 The Go Authors. |
+| golang.org/x/crypto@v0.60.0 | BSD-3-Clause | kubectl module graph only | LICENSE: Copyright 2009 The Go Authors. |
 | golang.org/x/mod@v0.42.0 | BSD-3-Clause | kubectl module graph only | LICENSE: Copyright 2009 The Go Authors. |
-| golang.org/x/net@v0.63.0 | BSD-3-Clause | kubectl build (Linux x64) | LICENSE: Copyright 2009 The Go Authors. |
+| golang.org/x/net@v0.64.0 | BSD-3-Clause | kubectl build (Linux x64) | LICENSE: Copyright 2009 The Go Authors. |
 | golang.org/x/oauth2@v0.36.0 | BSD-3-Clause | kubectl build (Linux x64) | LICENSE: Copyright 2009 The Go Authors. |
 | golang.org/x/sync@v0.25.0 | BSD-3-Clause | kubectl build (Linux x64) | LICENSE: Copyright 2009 The Go Authors. |
 | golang.org/x/sys@v0.50.0 | BSD-3-Clause | kubectl build (Linux x64) | LICENSE: Copyright 2009 The Go Authors. |
