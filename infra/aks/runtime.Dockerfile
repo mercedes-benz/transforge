@@ -1,25 +1,17 @@
 # Builds the runtime container image.
 # SPDX-FileCopyrightText: Copyright (c) 2026 Mercedes-Benz Research and Development India Private Limited
 # SPDX-License-Identifier: EPL-2.0
-FROM golang:1.26.11-trixie@sha256:9d04cecbc3a5e9781700b86e19d52cb120f13a4bd201f5efb35de29e4c25ba1d AS kubectl
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS kubectl
 WORKDIR /src
 COPY infra/aks/kubectl/ ./
 ENV GOTOOLCHAIN=local
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath \
     -ldflags="-s -w -X k8s.io/component-base/version.gitVersion=v1.37.3+tf4 -X k8s.io/component-base/version.gitMajor=1 -X k8s.io/component-base/version.gitMinor=37" \
     -o /out/kubectl .
-FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS verifier-tools
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS verifier-tools
 ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOBIN=/out
 RUN go install -trimpath github.com/regclient/regclient/cmd/regctl@v0.12.0
-WORKDIR /src/cosign
-# CVE-2026-116591: drop the override when the pinned Cosign release includes the fix.
-RUN go mod download github.com/sigstore/cosign/v3@v3.1.6 \
-    && cp -R "$(go env GOMODCACHE)/github.com/sigstore/cosign/v3@v3.1.6/." . \
-    && chmod u+w go.mod go.sum \
-    && go mod edit -replace=github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
-    && go mod download github.com/klauspost/compress@v1.20.2 \
-    && go build -mod=readonly -trimpath -o /out/cosign ./cmd/cosign \
-    && go version -m /out/cosign | grep -E '=>[[:space:]]+github\.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]'
+RUN go install -trimpath github.com/sigstore/cosign/v3/cmd/cosign@v3.1.7
 FROM node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6 AS dependencies
 WORKDIR /app
 COPY images/shared/upgrade-npm.sh /tmp/upgrade-npm.sh
